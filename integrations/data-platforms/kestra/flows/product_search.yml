@@ -1,6 +1,6 @@
 id: product_search
 namespace: weaviate.recipes
-description: Hybrid search over the products loaded by product_catalog_sync.
+description: Runs the same query as a keyword, vector and hybrid search, then finds products similar to the best match.
 
 inputs:
   - id: query
@@ -11,22 +11,75 @@ variables:
   weaviate_url: http://weaviate:8080
 
 tasks:
-  - id: search
+  # Keyword search. Matches in the name count twice.
+  - id: bm25
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    searchType: BM25
+    query: "{{ inputs.query }}"
+    queryProperties: [name^2, description]
+    limit: 3
+    returnProperties: [name]
+    returnMetadata: [SCORE]
+    fetchType: FETCH
+
+  # Vector search. Finds products by meaning, even without words in common.
+  - id: near_text
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    searchType: NEAR_TEXT
+    query: "{{ inputs.query }}"
+    limit: 3
+    returnProperties: [name]
+    returnMetadata: [DISTANCE]
+    fetchType: FETCH
+
+  # Both combined. alpha sets the balance: 0 is keyword only, 1 is vector only.
+  - id: hybrid
     type: io.kestra.plugin.weaviate.Query
     url: "{{ vars.weaviate_url }}"
     className: KestraProduct
     searchType: HYBRID
     query: "{{ inputs.query }}"
     alpha: 0.5
-    limit: 5
-    returnProperties: [name, description, url]
+    limit: 3
+    returnProperties: [name]
     returnMetadata: [SCORE]
+    includeVector: true
+    fetchType: FETCH
+
+  # Products closest to the best hybrid match. offset: 1 skips that product itself.
+  - id: similar
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    searchType: NEAR_VECTOR
+    vector: "{{ outputs.hybrid.rows[0].vector }}"
+    limit: 3
+    offset: 1
+    returnProperties: [name]
+    returnMetadata: [DISTANCE]
     fetchType: FETCH
 
   - id: report
     type: io.kestra.plugin.core.log.Log
     message: |
-      Results for "{{ inputs.query }}":
-      {%- for row in outputs.search.rows %}
+      Results for "{{ inputs.query }}"
+      BM25 (higher score is better):
+      {%- for row in outputs.bm25.rows %}
         {{ row.metadata.score | numberFormat('0.00') }} {{ row.properties.name }}
+      {%- endfor %}
+      Near text (lower distance is better):
+      {%- for row in outputs.near_text.rows %}
+        {{ row.metadata.distance | numberFormat('0.00') }} {{ row.properties.name }}
+      {%- endfor %}
+      Hybrid (higher score is better):
+      {%- for row in outputs.hybrid.rows %}
+        {{ row.metadata.score | numberFormat('0.00') }} {{ row.properties.name }}
+      {%- endfor %}
+      Similar to "{{ outputs.hybrid.rows[0].properties.name }}":
+      {%- for row in outputs.similar.rows %}
+        {{ row.metadata.distance | numberFormat('0.00') }} {{ row.properties.name }}
       {%- endfor %}

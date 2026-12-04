@@ -18,6 +18,10 @@ tasks:
     skipIfExists: true
     vectorizer: TEXT2VEC_MODEL2VEC
     vectorizeProperties: [name, description]
+    # Compresses the vectors about 4x, with little loss in search quality.
+    quantization:
+      type: RQ
+      bits: 8
     fields:
       name: text
       description: text
@@ -25,6 +29,10 @@ tasks:
         type: text
         tokenization: field
         indexSearchable: false
+      audience:
+        type: text
+        tokenization: field       # the whole value is one token: exact matches only
+        indexSearchable: false    # filtered on, never keyword-searched
       syncedAt:
         type: date
         indexRangeFilters: true
@@ -33,7 +41,7 @@ tasks:
     type: io.kestra.plugin.core.http.Download
     uri: "{{ inputs.catalog_url }}"
 
-  # Adds an ID derived from the product URL, so a rerun updates products instead of duplicating them.
+  # Gives each product a stable ID, so a rerun updates products instead of duplicating them.
   - id: prepare
     type: io.kestra.plugin.scripts.python.Script
     taskRunner:
@@ -45,7 +53,16 @@ tasks:
     env:
       SYNCED_AT: "{{ execution.startDate }}"
     script: |
-      import csv, json, os, uuid
+      import csv, json, os, re, uuid
+
+      def audience(name):
+          if re.search(r"\b(Kids|Toddlers?|Infants?|Boys|Girls|Baby)\b", name):
+              return "kids"
+          if "Women's" in name:
+              return "women"
+          if "Men's" in name:
+              return "men"
+          return "everyone"
 
       with open("catalog.csv", newline="", encoding="utf-8") as f:
           rows = list(csv.DictReader(f))
@@ -54,15 +71,21 @@ tasks:
       if not rows:
           raise SystemExit("The catalog has no products")
 
+      # The catalog lists some products once per category. Their URLs differ only after the "?".
+      products = {}
+      for row in rows:
+          product_url = row["url"].split("?")[0]
+          products[product_url] = {
+              "id": str(uuid.uuid5(uuid.NAMESPACE_URL, product_url)),
+              "name": row["name"],
+              "description": row["description"],
+              "url": row["url"],
+              "audience": audience(row["name"]),
+              "syncedAt": os.environ["SYNCED_AT"],
+          }
+
       with open("products.ion", "w", encoding="utf-8") as f:
-          for row in rows:
-              product = {
-                  "id": str(uuid.uuid5(uuid.NAMESPACE_URL, row["url"])),
-                  "name": row["name"],
-                  "description": row["description"],
-                  "url": row["url"],
-                  "syncedAt": os.environ["SYNCED_AT"],
-              }
+          for product in products.values():
               f.write(json.dumps(product) + "\n")
 
   - id: load

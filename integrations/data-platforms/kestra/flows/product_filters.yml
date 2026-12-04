@@ -1,0 +1,83 @@
+id: product_filters
+namespace: weaviate.recipes
+description: Narrows searches down with filters.
+
+inputs:
+  - id: audience
+    type: SELECT
+    values: [men, women, kids, everyone]
+    defaults: women
+
+variables:
+  weaviate_url: http://weaviate:8080
+
+tasks:
+  # One condition. Filters work with every searchType.
+  - id: one_filter
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    searchType: HYBRID
+    query: waterproof hiking shoes
+    filters:
+      - property: audience
+        operator: EQUAL
+        value: "{{ inputs.audience }}"
+    limit: 3
+    returnProperties: [name, audience]
+    fetchType: FETCH
+
+  # Several conditions must all match, unless filtersOperator is OR.
+  - id: combined
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    searchType: NEAR_TEXT
+    query: winter footwear
+    filters:
+      - property: audience
+        operator: CONTAINS_ANY
+        value: [men, women]
+      - not:
+          property: name
+          operator: LIKE
+          value: boot*
+    limit: 3
+    returnProperties: [name, audience]
+    fetchType: FETCH
+
+  # Groups nest: kids' products that mention fleece or wool. Without a searchType, the task only lists matches.
+  - id: nested
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    filters:
+      - property: audience
+        operator: EQUAL
+        value: kids
+      - or:
+          - property: description
+            operator: LIKE
+            value: fleece
+          - property: description
+            operator: LIKE
+            value: wool
+    limit: 3
+    returnProperties: [name, audience]
+    fetchType: FETCH
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: |
+      Waterproof hiking shoes, audience is {{ inputs.audience }}:
+      {%- for row in outputs.one_filter.rows %}
+        {{ row.properties.name }} ({{ row.properties.audience }})
+      {%- endfor %}
+      Winter footwear for men or women, without boots:
+      {%- for row in outputs.combined.rows %}
+        {{ row.properties.name }} ({{ row.properties.audience }})
+      {%- endfor %}
+      Kids' products that mention fleece or wool:
+      {%- for row in outputs.nested.rows %}
+        {{ row.properties.name }} ({{ row.properties.audience }})
+      {%- endfor %}

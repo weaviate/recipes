@@ -5,7 +5,7 @@
 # Host ports can be changed with the env vars below if they are already in use.
 services:
   weaviate:
-    image: cr.weaviate.io/semitechnologies/weaviate:${WEAVIATE_VERSION:-1.39.7}
+    image: cr.weaviate.io/semitechnologies/weaviate:${WEAVIATE_VERSION:-1.41.0}
     ports:
       - "127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}:8080"
       - "127.0.0.1:${WEAVIATE_GRPC_PORT:-50051}:50051"
