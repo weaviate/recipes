@@ -9,7 +9,7 @@ This recipe keeps a Weaviate collection in sync with a product catalog published
 | [`product_catalog_sync`](flows/product_catalog_sync.yml) | Downloads the [product catalog](/datasets/1k_products.csv), loads it into Weaviate, and deletes products that are no longer in it. Runs every day at 6:00, or when you execute it. |
 | [`product_search`](flows/product_search.yml) | Runs the same query as a keyword (BM25), vector and hybrid search, then finds products similar to the best match. |
 | [`product_filters`](flows/product_filters.yml) | Narrows searches down with one filter, several filters, and nested `or` and `not` groups. |
-| [`store_inventory`](flows/store_inventory.yml) | Multi-tenancy: each store's inventory is in its own tenant, and a search in one store never returns another's items. |
+| [`store_inventory`](flows/store_inventory.yml) | Multi-tenancy: each store's inventory is in its own tenant, and a search in one store never returns another's items. Also shows a price range filter. |
 
 **Versions used:** Weaviate 1.41.0 · Kestra 2.1.0 · Kestra Weaviate plugin 2.1.0
 
