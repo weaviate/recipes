@@ -1,0 +1,98 @@
+id: store_inventory
+namespace: weaviate.recipes
+description: Keeps each store's inventory in its own tenant, so stores never see each other's data.
+
+variables:
+  weaviate_url: http://weaviate:8080
+
+tasks:
+  - id: create_collection
+    type: io.kestra.plugin.weaviate.SchemaCreate
+    url: "{{ vars.weaviate_url }}"
+    className: KestraInventory
+    skipIfExists: true
+    vectorizer: TEXT2VEC_MODEL2VEC
+    vectorizeProperties: [item]
+    multiTenancy:
+      tenants: [boston]
+      autoTenantCreation: true    # creates portland when it is first written to
+    fields:
+      item: text
+      quantity:
+        type: int
+        indexRangeFilters: true   # speeds up >, <, >= and <=
+
+  # Once multi-tenancy is on, every task must name its tenant.
+  - id: load_boston
+    type: io.kestra.plugin.weaviate.BatchCreate
+    url: "{{ vars.weaviate_url }}"
+    className: KestraInventory
+    tenant: boston
+    uuidKey: id
+    objects:
+      - {id: 5b0e0000-0000-4000-8000-0000000000a1, item: Waterproof hiking boots, quantity: 12}
+      - {id: 5b0e0000-0000-4000-8000-0000000000a2, item: Fleece slippers, quantity: 2}
+      - {id: 5b0e0000-0000-4000-8000-0000000000a3, item: Canvas backpack, quantity: 0}
+
+  - id: load_portland
+    type: io.kestra.plugin.weaviate.BatchCreate
+    url: "{{ vars.weaviate_url }}"
+    className: KestraInventory
+    tenant: portland
+    uuidKey: id
+    objects:
+      - {id: 5b0e0000-0000-4000-8000-0000000000b1, item: Snow sneakers, quantity: 7}
+      - {id: 5b0e0000-0000-4000-8000-0000000000b2, item: Wool socks, quantity: 30}
+
+  # The same search in each tenant only returns that store's items.
+  - id: search_boston
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraInventory
+    tenant: boston
+    searchType: NEAR_TEXT
+    query: warm footwear
+    filters:
+      - property: quantity
+        operator: GREATER_THAN
+        value: 0
+    returnProperties: [item, quantity]
+    fetchType: FETCH
+
+  - id: search_portland
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraInventory
+    tenant: portland
+    searchType: NEAR_TEXT
+    query: warm footwear
+    filters:
+      - property: quantity
+        operator: GREATER_THAN
+        value: 0
+    returnProperties: [item, quantity]
+    fetchType: FETCH
+
+  # Only deletes from boston.
+  - id: delete_sold_out
+    type: io.kestra.plugin.weaviate.Delete
+    url: "{{ vars.weaviate_url }}"
+    className: KestraInventory
+    tenant: boston
+    filters:
+      - property: quantity
+        operator: EQUAL
+        value: 0
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: |
+      In stock in boston:
+      {%- for row in outputs.search_boston.rows %}
+        {{ row.properties.quantity }} x {{ row.properties.item }}
+      {%- endfor %}
+      In stock in portland:
+      {%- for row in outputs.search_portland.rows %}
+        {{ row.properties.quantity }} x {{ row.properties.item }}
+      {%- endfor %}
+      Sold-out items deleted from boston: {{ outputs.delete_sold_out.deletedCount }}

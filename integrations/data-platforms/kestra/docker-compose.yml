@@ -1,0 +1,52 @@
+# Weaviate, a local embedding model and Kestra for the Kestra recipe.
+#
+#   docker compose up -d
+#
+# Host ports can be changed with the env vars below if they are already in use.
+services:
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:${WEAVIATE_VERSION:-1.41.0}
+    ports:
+      - "127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}:8080"
+      - "127.0.0.1:${WEAVIATE_GRPC_PORT:-50051}:50051"
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      CLUSTER_HOSTNAME: node1
+      ENABLE_MODULES: text2vec-model2vec
+      MODEL2VEC_INFERENCE_API: http://model2vec:8080
+    volumes:
+      - weaviate_data:/var/lib/weaviate
+    depends_on:
+      - model2vec
+
+  model2vec:
+    image: cr.weaviate.io/semitechnologies/model2vec-inference:minishlab-potion-base-32M-1.2.1
+
+  # The full Kestra image includes the Weaviate plugin.
+  kestra:
+    image: kestra/kestra:${KESTRA_VERSION:-v2.1.0}
+    command: server local --flow-path /flows --no-tutorials
+    user: root # lets Kestra write to the kestra_data volume
+    ports:
+      - "127.0.0.1:${KESTRA_PORT:-8081}:8080"
+    environment:
+      KESTRA_CONFIGURATION: |
+        kestra:
+          server:
+            basic-auth:
+              username: admin@kestra.io
+              password: Admin1234
+          storage:
+            type: local
+            local:
+              base-path: /app/data/storage
+    volumes:
+      - ./flows:/flows:ro
+      - kestra_data:/app/data
+    depends_on:
+      - weaviate
+
+volumes:
+  weaviate_data:
+  kestra_data:
