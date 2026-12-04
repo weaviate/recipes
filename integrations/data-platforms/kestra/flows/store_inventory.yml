@@ -21,6 +21,9 @@ tasks:
       quantity:
         type: int
         indexRangeFilters: true   # speeds up >, <, >= and <=
+      price:
+        type: number
+        indexRangeFilters: true
 
   # Once multi-tenancy is on, every task must name its tenant.
   - id: load_boston
@@ -30,9 +33,9 @@ tasks:
     tenant: boston
     uuidKey: id
     objects:
-      - {id: 5b0e0000-0000-4000-8000-0000000000a1, item: Waterproof hiking boots, quantity: 12}
-      - {id: 5b0e0000-0000-4000-8000-0000000000a2, item: Fleece slippers, quantity: 2}
-      - {id: 5b0e0000-0000-4000-8000-0000000000a3, item: Canvas backpack, quantity: 0}
+      - {id: 5b0e0000-0000-4000-8000-0000000000a1, item: Waterproof hiking boots, quantity: 12, price: 149.0}
+      - {id: 5b0e0000-0000-4000-8000-0000000000a2, item: Fleece slippers, quantity: 2, price: 39.95}
+      - {id: 5b0e0000-0000-4000-8000-0000000000a3, item: Canvas backpack, quantity: 0, price: 79.0}
 
   - id: load_portland
     type: io.kestra.plugin.weaviate.BatchCreate
@@ -41,8 +44,8 @@ tasks:
     tenant: portland
     uuidKey: id
     objects:
-      - {id: 5b0e0000-0000-4000-8000-0000000000b1, item: Snow sneakers, quantity: 7}
-      - {id: 5b0e0000-0000-4000-8000-0000000000b2, item: Wool socks, quantity: 30}
+      - {id: 5b0e0000-0000-4000-8000-0000000000b1, item: Snow sneakers, quantity: 7, price: 89.0}
+      - {id: 5b0e0000-0000-4000-8000-0000000000b2, item: Wool socks, quantity: 30, price: 18.5}
 
   # The same search in each tenant only returns that store's items.
   - id: search_boston
@@ -73,6 +76,22 @@ tasks:
     returnProperties: [item, quantity]
     fetchType: FETCH
 
+  # Range filter: both conditions must match. Ranges work on numbers, dates and text.
+  - id: price_range
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraInventory
+    tenant: boston
+    filters:
+      - property: price
+        operator: GREATER_THAN_EQUAL
+        value: 30
+      - property: price
+        operator: LESS_THAN_EQUAL
+        value: 100
+    returnProperties: [item, price]
+    fetchType: FETCH
+
   # Only deletes from boston.
   - id: delete_sold_out
     type: io.kestra.plugin.weaviate.Delete
@@ -94,5 +113,9 @@ tasks:
       In stock in portland:
       {%- for row in outputs.search_portland.rows %}
         {{ row.properties.quantity }} x {{ row.properties.item }}
+      {%- endfor %}
+      Priced from 30 to 100 in boston:
+      {%- for row in outputs.price_range.rows %}
+        {{ row.properties.price }} {{ row.properties.item }}
       {%- endfor %}
       Sold-out items deleted from boston: {{ outputs.delete_sold_out.deletedCount }}
