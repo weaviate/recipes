@@ -1,0 +1,95 @@
+id: video_catalog_load
+namespace: weaviate.recipes
+description: Loads trending YouTube videos from Kestra's public datasets, for video_watch and video_recommend.
+
+variables:
+  weaviate_url: http://weaviate:8080
+
+tasks:
+  - id: create_videos
+    type: io.kestra.plugin.weaviate.SchemaCreate
+    url: "{{ vars.weaviate_url }}"
+    className: KestraVideo
+    skipIfExists: true
+    vectorizer: TEXT2VEC_MODEL2VEC
+    vectorizeProperties: [title, tags]
+    quantization:
+      type: RQ
+      bits: 8
+    fields:
+      title: text
+      tags: text
+      channel:
+        type: text
+        tokenization: field
+      url:
+        type: text
+        tokenization: field
+        indexSearchable: false
+      views:
+        type: int
+        indexRangeFilters: true
+
+  # ref2vec-centroid sets each viewer's vector to the average of the videos they watched,
+  # and updates it whenever a video is added to `watched`.
+  - id: create_viewers
+    type: io.kestra.plugin.weaviate.SchemaCreate
+    url: "{{ vars.weaviate_url }}"
+    skipIfExists: true
+    definition: |
+      {
+        "class": "KestraViewer",
+        "vectorizer": "ref2vec-centroid",
+        "moduleConfig": { "ref2vec-centroid": { "referenceProperties": ["watched"], "method": "mean" } },
+        "properties": [
+          { "name": "name", "dataType": ["text"], "tokenization": "field" },
+          { "name": "watched", "dataType": ["KestraVideo"] }
+        ]
+      }
+
+  - id: download
+    type: io.kestra.plugin.core.http.Download
+    uri: https://huggingface.co/datasets/kestra/datasets/resolve/main/csv/USvideos.csv
+
+  - id: prepare
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.core.runner.Process
+    inputFiles:
+      videos.csv: "{{ outputs.download.uri }}"
+    outputFiles:
+      - videos.ion
+    script: |
+      import csv, json, uuid
+
+      # The file has one row per video and trending day. Keep the one with the most views.
+      videos = {}
+      with open("videos.csv", newline="", encoding="utf-8") as f:
+          for row in csv.DictReader(f):
+              views = int(row["views"])
+              if row["video_id"] in videos and videos[row["video_id"]]["views"] >= views:
+                  continue
+              url = "https://www.youtube.com/watch?v=" + row["video_id"]
+              videos[row["video_id"]] = {
+                  "id": str(uuid.uuid5(uuid.NAMESPACE_URL, url)),
+                  "title": row["title"],
+                  "tags": "" if row["tags"] == "[none]" else row["tags"].replace('"', "").replace("|", ", "),
+                  "channel": row["channel_title"],
+                  "url": url,
+                  "views": views,
+              }
+
+      with open("videos.ion", "w", encoding="utf-8") as f:
+          for video in videos.values():
+              f.write(json.dumps(video) + "\n")
+
+  - id: load
+    type: io.kestra.plugin.weaviate.BatchCreate
+    url: "{{ vars.weaviate_url }}"
+    className: KestraVideo
+    objects: "{{ outputs.prepare.outputFiles['videos.ion'] }}"
+    uuidKey: id
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: "Loaded {{ outputs.load.insertedCount }} videos"
