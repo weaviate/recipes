@@ -11,6 +11,14 @@ This recipe keeps a Weaviate collection in sync with a product catalog published
 | [`product_filters`](flows/product_filters.yml) | Narrows searches down with one filter, several filters, and nested `or` and `not` groups. |
 | [`store_inventory`](flows/store_inventory.yml) | Multi-tenancy: each store's inventory is in its own tenant, and a search in one store never returns another's items. Also shows a price range filter. |
 
+Three more flows build a [video recommendation system](#recommend-videos):
+
+| Flow | What it does |
+|---|---|
+| [`video_catalog_load`](flows/video_catalog_load.yml) | Loads 6,351 trending YouTube videos from [Kestra's public datasets](https://huggingface.co/datasets/kestra/datasets). |
+| [`video_watch`](flows/video_watch.yml) | Finds a video and adds it to the ones a viewer watched. |
+| [`video_recommend`](flows/video_recommend.yml) | Recommends videos to a viewer. |
+
 **Versions used:** Weaviate 1.41.0 · Kestra 2.1.0 · Kestra Weaviate plugin 2.1.0
 
 **Author:** Duda Nogueira
@@ -54,9 +62,34 @@ If a port is taken, set `WEAVIATE_HTTP_PORT`, `WEAVIATE_GRPC_PORT` or `KESTRA_PO
 - The vectors are compressed with [RQ quantization](https://docs.weaviate.io/weaviate/configuration/compression/rq-compression), which cuts their memory use about 4x.
 - An empty catalog fails the flow before anything is deleted.
 
+## Recommend videos
+
+1. Execute `video_catalog_load` once.
+2. Execute `video_watch` a few times. Enter a viewer, such as `ana`, and what the video is about, such as `baking bread`. Do the same for a second viewer.
+3. Execute `video_recommend` for one of them. The `report` task logs the recommendations:
+
+```
+For ana:
+  Homemade Vs. Boxed Chocolate Cake (Tasty)
+  ...
+Because you watched "Homemade Vs. Store-bought: Pasta":
+  How to Make 29 Handmade Pasta Shapes With 4 Types of Dough | Handcrafted | Bon Appétit (Bon Appétit)
+  ...
+bruno has similar taste and watched:
+  Pancakes Recipe | Quick and Easy Pancakes by Grandpa for Orphan Kids (Grandpa Kitchen)
+  ...
+```
+
+How it works:
+
+- Each viewer is an object that references the videos they watched. Weaviate's [`ref2vec-centroid`](https://docs.weaviate.io/weaviate/modules/ref2vec-centroid) module sets the viewer's vector to the average of those videos' vectors, and updates it each time they watch something.
+- Videos close to that vector match the viewer's taste. Other viewers close to it have similar taste.
+- Watching a video twice makes it count twice.
+- A viewer who hasn't watched anything gets popular videos.
+
 ## Use your own Weaviate
 
-Change `weaviate_url` in each flow. For Weaviate Cloud, also add `apiKey` to each Weaviate task, and change `vectorizer` in the `create_collection` tasks, for example to `TEXT2VEC_WEAVIATE`.
+Change `weaviate_url` in each flow. The video flows also need the `ref2vec-centroid` module. For Weaviate Cloud, also add `apiKey` to each Weaviate task, and change `vectorizer` in the `create_collection` tasks, for example to `TEXT2VEC_WEAVIATE`.
 
 Kestra loads the flows from the `flows` folder when it starts, so run `docker compose restart kestra` after editing them.
 
