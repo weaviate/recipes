@@ -1,0 +1,32 @@
+id: product_search
+namespace: weaviate.recipes
+description: Hybrid search over the products loaded by product_catalog_sync.
+
+inputs:
+  - id: query
+    type: STRING
+    defaults: something to keep my feet warm at home
+
+variables:
+  weaviate_url: http://weaviate:8080
+
+tasks:
+  - id: search
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    searchType: HYBRID
+    query: "{{ inputs.query }}"
+    alpha: 0.5
+    limit: 5
+    returnProperties: [name, description, url]
+    returnMetadata: [SCORE]
+    fetchType: FETCH
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: |
+      Results for "{{ inputs.query }}":
+      {%- for row in outputs.search.rows %}
+        {{ row.metadata.score | numberFormat('0.00') }} {{ row.properties.name }}
+      {%- endfor %}
