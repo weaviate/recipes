@@ -37,6 +37,7 @@ Check out Weaviate's [Integrations Documentation](https://weaviate.io/developers
 | Multi-Tenancy | Store tenants on separate shards for complete data isolation |
 | Multi-Vector Embeddings | Use Weaviate with powerful ColBERT-style embeddings to improve search results |
 | Product Quantization | Compress vector embeddings and reduce the memory footprint using Weaviate's PQ feature |
+| Add a Named Vector | Swap embedding models in place: add a second named vector, backfill it, compare Recall@k, drop the first |
 | Drop Vector Index | Drop the index of a named vector you no longer use and reclaim its disk space |
 | Evaluation | Evaluate your search system |
 | Rotational Quantization | Compress vectors up to ~8x with 4-bit RQ and centering, measured against exact search |
