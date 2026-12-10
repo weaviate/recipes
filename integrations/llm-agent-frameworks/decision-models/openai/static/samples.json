@@ -1,0 +1,152 @@
+[
+  {
+    "name": "Dusty Boom Bap Loop 88",
+    "pack": "Basement Tapes",
+    "description": "Dusty, vinyl-sampled boom bap drum loop with a lazy swung kick and a crunchy snare, low-passed for lo-fi hip hop.",
+    "grade": 3
+  },
+  {
+    "name": "Tape Wobble Drums",
+    "pack": "Lo-Fi Study Sessions",
+    "description": "Lo-fi hip hop drum loop run through a worn cassette deck: soft kick, brushed snare and warbling hats.",
+    "grade": 3
+  },
+  {
+    "name": "Late Night Jazz Kit",
+    "pack": "Smoke & Keys",
+    "description": "Mellow jazz-hop drum break with rimshots and a ride cymbal, sampled from an old record with crackle.",
+    "grade": 3
+  },
+  {
+    "name": "Bedroom Beat Kit Loop 80",
+    "pack": "Chillhop Cafe",
+    "description": "Soft, unquantized drum loop with a muffled kick and shaker, recorded in a bedroom for chillhop and lo-fi beats.",
+    "grade": 3
+  },
+  {
+    "name": "Chopped Soul Break 92",
+    "pack": "Crate Diggers Vol. 2",
+    "description": "Chopped soul drum break, gritty and saturated, made for sample-based hip hop beats.",
+    "grade": 2
+  },
+  {
+    "name": "Rainy Window Loop",
+    "pack": "Chillhop Cafe",
+    "description": "Full lo-fi hip hop loop: dusty drums, muted guitar and rain ambience mixed together.",
+    "grade": 2
+  },
+  {
+    "name": "Boom Bap Drum Loop 90 (Clean)",
+    "pack": "Golden Era",
+    "description": "Classic 90s boom bap drum loop, crisp and clean with no vinyl processing.",
+    "grade": 2
+  },
+  {
+    "name": "Modern Hip Hop Drums 95",
+    "pack": "Street Level",
+    "description": "Clean, punchy hip hop drum loop with a tight snare and bright hats, mixed loud for radio.",
+    "grade": 2
+  },
+  {
+    "name": "Lo-Fi Kick One-Shot",
+    "pack": "Lo-Fi Study Sessions",
+    "description": "A single soft, saturated kick drum hit for building lo-fi hip hop drum patterns.",
+    "grade": 2
+  },
+  {
+    "name": "Dusty Snare One-Shot",
+    "pack": "Crate Diggers Vol. 2",
+    "description": "A single dusty snare hit with vinyl grit to layer into boom bap and lo-fi patterns.",
+    "grade": 2
+  },
+  {
+    "name": "Trap Hi-Hat Roll 140",
+    "pack": "Atlanta Nights",
+    "description": "Crisp trap drum loop with rapid hi-hat rolls and a hard-hitting 808 kick.",
+    "grade": 1
+  },
+  {
+    "name": "Lo-Fi Piano Chords",
+    "pack": "Lo-Fi Study Sessions",
+    "description": "Detuned upright piano chords with tape hiss, the harmonic bed of a lo-fi hip hop beat. No drums.",
+    "grade": 1
+  },
+  {
+    "name": "Dusty Vinyl Crackle",
+    "pack": "Basement Tapes",
+    "description": "Texture loop of dusty vinyl crackle and surface noise to layer under lo-fi hip hop drums.",
+    "grade": 1
+  },
+  {
+    "name": "Dusty Hip Hop Bass Line",
+    "pack": "Crate Diggers Vol. 2",
+    "description": "Round, dusty electric bass line for boom bap and lo-fi hip hop.",
+    "grade": 1
+  },
+  {
+    "name": "Warm Rhodes Progression",
+    "pack": "Smoke & Keys",
+    "description": "Warm electric piano chord progression in a jazzy lo-fi style.",
+    "grade": 1
+  },
+  {
+    "name": "Lo-Fi Guitar Melody",
+    "pack": "Chillhop Cafe",
+    "description": "Clean jazz guitar melody with a soft chorus effect for lo-fi and chillhop tracks.",
+    "grade": 1
+  },
+  {
+    "name": "Drum and Bass Amen 174",
+    "pack": "Jungle Pressure",
+    "description": "Fast chopped amen break loop for drum and bass and jungle.",
+    "grade": 1
+  },
+  {
+    "name": "Synthwave Drum Loop 110",
+    "pack": "Neon Drive",
+    "description": "Gated-reverb snare and vintage drum machine loop for synthwave.",
+    "grade": 1
+  },
+  {
+    "name": "Afrobeats Percussion Loop 104",
+    "pack": "Lagos Sunset",
+    "description": "Shakers, congas and a syncopated kick in a bouncy afrobeats percussion loop.",
+    "grade": 1
+  },
+  {
+    "name": "Hip Hop Vocal Chop",
+    "pack": "Street Level",
+    "description": "Pitched vocal chop phrase for hip hop hooks, dry and upfront.",
+    "grade": 0
+  },
+  {
+    "name": "808 Sub Bass Glide",
+    "pack": "Atlanta Nights",
+    "description": "Long sliding 808 sub bass note for trap and drill.",
+    "grade": 0
+  },
+  {
+    "name": "Deep House Groove 124",
+    "pack": "Warehouse",
+    "description": "Four-on-the-floor house drum loop with open hats and a shuffled clap.",
+    "grade": 0
+  },
+  {
+    "name": "Pop Punk Drums 180",
+    "pack": "Garage Days",
+    "description": "Live rock kit loop with a driving snare and crash cymbals, full of pop punk energy.",
+    "grade": 0
+  },
+  {
+    "name": "Cinematic Taiko Hits",
+    "pack": "Epic Trailers",
+    "description": "Huge layered taiko drum hits with long hall reverb for movie trailers.",
+    "grade": 0
+  },
+  {
+    "name": "Ambient Pad Drone",
+    "pack": "Floating",
+    "description": "Slowly evolving synth pad drone with shimmer reverb, no rhythm.",
+    "grade": 0
+  }
+]
