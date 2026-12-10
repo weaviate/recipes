@@ -22,6 +22,11 @@ Adding a named vector does not fill it for objects that already exist, and re-sa
 
 In the captured run, 1,500 abstracts were backfilled in 46 seconds while queries kept being served, and the candidate model raised Recall@10 from 0.862 to 0.905.
 
+## Further reading
+
+- [Migrating embedding models in-place](https://weaviate.io/blog/migrating-embeddings-in-place) (Weaviate blog): how to serve queries from the old and the new vector while a migration is still in progress, merging the two result lists with reference z-score fusion. This recipe covers the other half: how the new vector gets filled.
+- [Switching vectorizers](https://docs.weaviate.io/weaviate/tutorials/vectorizer-migration) (Weaviate docs): the same migration with collection aliases and a second collection.
+
 ## Requirements
 
 | | Minimum |
