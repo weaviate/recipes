@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Weaviate Boost recipe using Amazon Products dataset"
 requires-python = ">=3.10"
 dependencies = [
-    "weaviate-client @ git+https://github.com/weaviate/weaviate-python-client.git@feature/boost",
+    "weaviate-client>=4.22.0",
     "datasets",
     "huggingface-hub",
     "rich",
