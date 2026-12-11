@@ -35,7 +35,7 @@ Check out Weaviate's [Integrations Documentation](https://weaviate.io/developers
 | [Boost](./weaviate-features/boost) | Re-rank vector or keyword search results with filters, decay functions and property values, without excluding results |
 | [Reranking](./weaviate-features/reranking) | Add reranking to your pipeline to improve search results (broken out by model provider, plus decision models) |
 | [Media Search](./weaviate-features/media-search) | Use Weaviate's `nearImage` and `nearVideo` operator to search using images and videos |
-| [Classification](./weaviate-features/classification) | Learn how to use KNN and zero-shot classification |
+| [Classification](./weaviate-features/classification) | Classify objects with vector search: zero-shot against a list of labels, and kNN with labeled examples |
 | [Multi-Tenancy](./weaviate-features/multi-tenancy) | Store tenants on separate shards for complete data isolation |
 | [Multi-Vector Embeddings](./weaviate-features/multi-vector) | Use Weaviate with powerful ColBERT-style embeddings to improve search results |
 | [Add a Named Vector](./weaviate-features/add-named-vector) | Swap embedding models in place: add a second named vector, backfill it, compare Recall@k, drop the first |
