@@ -22,7 +22,7 @@ In the captured run, dropping a 3072-dimension OpenAI vector from 2,000 passages
 
 | | Minimum |
 |---|---|
-| Weaviate | `v1.40` (outputs captured on `v1.40.0`) |
+| Weaviate | `v1.40` (outputs captured on `v1.41.3`) |
 | `weaviate-client` (Python) | `v4.24.0` |
 
 ## Running it
