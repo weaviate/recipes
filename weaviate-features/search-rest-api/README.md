@@ -15,6 +15,7 @@ A recipe demonstrating Weaviate's **dedicated REST API for search** (on by defau
 | Vector search from your own vector | `POST /v1/search/{collection}/near-vector` |
 | Vector search from a stored object | `POST /v1/search/{collection}/near-object` |
 | Keyword + vector fusion with `alpha` | `POST /v1/search/{collection}/hybrid` |
+| Hybrid with your own vector, with no provider call (v1.41) | `POST /v1/search/{collection}/hybrid` |
 | `where`, `returnProperties`, `returnReferences`, `returnMetadata` | shared by all search endpoints |
 | Total, filtered and grouped counts | `POST /v1/aggregate/{collection}` |
 | The same search from `curl`, and with the Python client | |
@@ -23,8 +24,8 @@ A recipe demonstrating Weaviate's **dedicated REST API for search** (on by defau
 
 | | Minimum |
 |---|---|
-| Weaviate | `v1.40` (outputs captured on `v1.40.0`) |
-| `weaviate-client` (Python) | `v4.23.1`, used for setup only |
+| Weaviate | `v1.41` for hybrid with your own vector, `v1.40` for the rest (outputs captured on `v1.41.3`) |
+| `weaviate-client` (Python) | `v4.25.0`, used for setup only |
 | Cohere API key | for query vectorization (`near-text`, `hybrid`) |
 
 ## Running it
@@ -34,7 +35,7 @@ The recipe runs [Embedded Weaviate](https://docs.weaviate.io/deploy/installation
 ```bash
 python -m venv .venv
 . .venv/bin/activate
-pip install "weaviate-client>=4.23.1" requests datasets jupyter
+pip install "weaviate-client>=4.25.0" requests datasets jupyter
 jupyter notebook search-rest-api.ipynb
 ```
 
