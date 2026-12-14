@@ -31,7 +31,7 @@ This is a small collection measured from the client on one machine. Differences 
 
 | | Minimum |
 |---|---|
-| Weaviate | `v1.40` for `pathseer` (outputs captured on `v1.41.2`) |
+| Weaviate | `v1.40` for `pathseer` (outputs captured on `v1.41.3`) |
 | `weaviate-client` (Python) | `v4.25.0` |
 
 ## Running it
