@@ -34,7 +34,7 @@ The recipe needs **no API keys and no inference provider**: the collection is cr
 Start a local Weaviate (runs in the foreground — leave it in its own terminal):
 
 ```bash
-docker run -p 8080:8080 -p 50051:50051 cr.weaviate.io/semitechnologies/weaviate:1.39.4
+docker run -p 8080:8080 -p 50051:50051 cr.weaviate.io/semitechnologies/weaviate:1.41.3
 ```
 
 Then:
