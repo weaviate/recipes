@@ -8,9 +8,8 @@ services:
     - '8080'
     - --scheme
     - http
-    # reranker-digitalocean is not in a released image yet; build one from
-    # https://github.com/weaviate/weaviate/pull/13584 (see README.md)
-    image: ${WEAVIATE_IMAGE:-weaviate:reranker-digitalocean}
+    # reranker-digitalocean needs Weaviate v1.41.2 or later
+    image: cr.weaviate.io/semitechnologies/weaviate:1.41.3
     ports:
     - 8080:8080
     - 50051:50051
