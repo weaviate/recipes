@@ -1,0 +1,66 @@
+id: video_watch
+namespace: weaviate.recipes
+description: Finds a video and adds it to the ones a viewer watched.
+
+inputs:
+  - id: viewer
+    type: STRING
+    defaults: ana
+
+  - id: video
+    type: STRING
+    description: What the video is about. The best match is added.
+    defaults: baking bread
+
+variables:
+  weaviate_url: http://weaviate:8080
+
+tasks:
+  - id: find_video
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraVideo
+    searchType: HYBRID
+    query: "{{ inputs.video }}"
+    limit: 1
+    returnProperties: [title, channel]
+    fetchType: FETCH_ONE
+
+  - id: find_viewer
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraViewer
+    filters:
+      - property: name
+        operator: EQUAL
+        value: "{{ inputs.viewer }}"
+    fetchType: FETCH
+
+  # The plugin has no task for references, so these two call Weaviate's REST API.
+  # Weaviate then updates the viewer's vector.
+  - id: add_viewer
+    type: io.kestra.plugin.core.http.Request
+    runIf: "{{ outputs.find_viewer.size == 0 }}"
+    uri: "{{ vars.weaviate_url }}/v1/objects"
+    method: POST
+    contentType: application/json
+    body: |
+      {
+        "class": "KestraViewer",
+        "properties": {
+          "name": {{ inputs.viewer | toJson }},
+          "watched": [{ "beacon": "weaviate://localhost/KestraVideo/{{ outputs.find_video.row.uuid }}" }]
+        }
+      }
+
+  - id: add_video
+    type: io.kestra.plugin.core.http.Request
+    runIf: "{{ outputs.find_viewer.size > 0 }}"
+    uri: "{{ vars.weaviate_url }}/v1/objects/KestraViewer/{{ outputs.find_viewer.rows[0].uuid }}/references/watched"
+    method: POST
+    contentType: application/json
+    body: '{ "beacon": "weaviate://localhost/KestraVideo/{{ outputs.find_video.row.uuid }}" }'
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: '{{ inputs.viewer }} watched "{{ outputs.find_video.row.properties.title }}" ({{ outputs.find_video.row.properties.channel }})'

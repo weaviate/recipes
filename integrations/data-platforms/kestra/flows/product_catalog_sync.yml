@@ -1,0 +1,116 @@
+id: product_catalog_sync
+namespace: weaviate.recipes
+description: Keeps a Weaviate collection in sync with a product catalog published as CSV.
+
+inputs:
+  - id: catalog_url
+    type: STRING
+    defaults: https://raw.githubusercontent.com/weaviate/recipes/main/datasets/1k_products.csv
+
+variables:
+  weaviate_url: http://weaviate:8080
+
+tasks:
+  - id: create_collection
+    type: io.kestra.plugin.weaviate.SchemaCreate
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    skipIfExists: true
+    vectorizer: TEXT2VEC_MODEL2VEC
+    vectorizeProperties: [name, description]
+    # Compresses the vectors about 4x, with little loss in search quality.
+    quantization:
+      type: RQ
+      bits: 8
+    fields:
+      name: text
+      description: text
+      url:
+        type: text
+        tokenization: field
+        indexSearchable: false
+      audience:
+        type: text
+        tokenization: field       # the whole value is one token: exact matches only
+        indexSearchable: false    # filtered on, never keyword-searched
+      syncedAt:
+        type: date
+        indexRangeFilters: true
+
+  - id: download
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ inputs.catalog_url }}"
+
+  # Gives each product a stable ID, so a rerun updates products instead of duplicating them.
+  - id: prepare
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.core.runner.Process
+    inputFiles:
+      catalog.csv: "{{ outputs.download.uri }}"
+    outputFiles:
+      - products.ion
+    env:
+      SYNCED_AT: "{{ execution.startDate }}"
+    script: |
+      import csv, json, os, re, uuid
+
+      def audience(name):
+          if re.search(r"\b(Kids|Toddlers?|Infants?|Boys|Girls|Baby)\b", name):
+              return "kids"
+          if "Women's" in name:
+              return "women"
+          if "Men's" in name:
+              return "men"
+          return "everyone"
+
+      with open("catalog.csv", newline="", encoding="utf-8") as f:
+          rows = list(csv.DictReader(f))
+
+      # An empty catalog would make delete_removed empty the collection.
+      if not rows:
+          raise SystemExit("The catalog has no products")
+
+      # The catalog lists some products once per category. Their URLs differ only after the "?".
+      products = {}
+      for row in rows:
+          product_url = row["url"].split("?")[0]
+          products[product_url] = {
+              "id": str(uuid.uuid5(uuid.NAMESPACE_URL, product_url)),
+              "name": row["name"],
+              "description": row["description"],
+              "url": row["url"],
+              "audience": audience(row["name"]),
+              "syncedAt": os.environ["SYNCED_AT"],
+          }
+
+      with open("products.ion", "w", encoding="utf-8") as f:
+          for product in products.values():
+              f.write(json.dumps(product) + "\n")
+
+  - id: load
+    type: io.kestra.plugin.weaviate.BatchCreate
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    objects: "{{ outputs.prepare.outputFiles['products.ion'] }}"
+    uuidKey: id
+
+  # Products this run didn't touch are no longer in the catalog.
+  - id: delete_removed
+    type: io.kestra.plugin.weaviate.Delete
+    url: "{{ vars.weaviate_url }}"
+    className: KestraProduct
+    filters:
+      - property: syncedAt
+        operator: LESS_THAN
+        value: "{{ execution.startDate }}"
+        valueType: DATE
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: "Loaded {{ outputs.load.insertedCount }} products, deleted {{ outputs.delete_removed.deletedCount }}"
+
+triggers:
+  - id: daily
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 6 * * *"

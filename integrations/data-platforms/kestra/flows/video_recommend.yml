@@ -1,0 +1,171 @@
+id: video_recommend
+namespace: weaviate.recipes
+description: Recommends videos based on a viewer's taste, and on what the viewer with the closest taste watched.
+
+inputs:
+  - id: viewer
+    type: STRING
+    defaults: ana
+
+variables:
+  weaviate_url: http://weaviate:8080
+
+tasks:
+  # The viewer's vector is the average of the videos they watched (ref2vec-centroid).
+  - id: viewer
+    type: io.kestra.plugin.weaviate.Query
+    url: "{{ vars.weaviate_url }}"
+    className: KestraViewer
+    filters:
+      - property: name
+        operator: EQUAL
+        value: "{{ inputs.viewer }}"
+    includeVector: true
+    fetchType: FETCH
+
+  - id: known_viewer
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.viewer.size > 0 }}"
+    then:
+      # The plugin doesn't return references, so this reads the watched videos over REST.
+      - id: watched
+        type: io.kestra.plugin.core.http.Request
+        uri: "{{ vars.weaviate_url }}/v1/objects/KestraViewer/{{ outputs.viewer.rows[0].uuid }}"
+
+      # IDs of the watched videos, oldest first, to leave them out below.
+      - id: seen
+        type: io.kestra.plugin.core.debug.Return
+        format: '{{ fromJson(outputs.watched.body).properties.watched | jq("[.[].beacon | split(\"/\") | last]") | first | toJson }}'
+
+      - id: for_you
+        type: io.kestra.plugin.weaviate.Query
+        url: "{{ vars.weaviate_url }}"
+        className: KestraVideo
+        searchType: NEAR_VECTOR
+        vector: "{{ outputs.viewer.rows[0].vector }}"
+        filters: '{{ [{"property": "_id", "operator": "CONTAINS_NONE", "value": fromJson(outputs.seen.value)}] | toJson }}'
+        limit: 200
+        returnProperties: [title, channel]
+        fetchType: FETCH
+
+      - id: latest
+        type: io.kestra.plugin.weaviate.Query
+        url: "{{ vars.weaviate_url }}"
+        className: KestraVideo
+        filters:
+          - property: _id
+            operator: EQUAL
+            value: "{{ fromJson(outputs.seen.value) | last }}"
+            valueType: UUID
+        returnProperties: [title]
+        includeVector: true
+        fetchType: FETCH_ONE
+
+      - id: because_you_watched
+        type: io.kestra.plugin.weaviate.Query
+        url: "{{ vars.weaviate_url }}"
+        className: KestraVideo
+        searchType: NEAR_VECTOR
+        vector: "{{ outputs.latest.row.vector }}"
+        filters: '{{ [{"property": "_id", "operator": "CONTAINS_NONE", "value": fromJson(outputs.seen.value)}] | toJson }}'
+        limit: 200
+        returnProperties: [title, channel]
+        fetchType: FETCH
+
+      # The other viewer with the closest taste. Viewers further away than `distance` don't count.
+      - id: similar_viewer
+        type: io.kestra.plugin.weaviate.Query
+        url: "{{ vars.weaviate_url }}"
+        className: KestraViewer
+        searchType: NEAR_VECTOR
+        vector: "{{ outputs.viewer.rows[0].vector }}"
+        distance: 0.7
+        filters:
+          - property: name
+            operator: NOT_EQUAL
+            value: "{{ inputs.viewer }}"
+        limit: 1
+        fetchType: FETCH
+
+      - id: their_watched
+        type: io.kestra.plugin.core.http.Request
+        runIf: "{{ outputs.similar_viewer.size > 0 }}"
+        uri: "{{ vars.weaviate_url }}/v1/objects/KestraViewer/{{ outputs.similar_viewer.rows[0].uuid }}"
+
+      # What they watched and this viewer didn't, best match for this viewer first.
+      - id: similar_viewers_watched
+        type: io.kestra.plugin.weaviate.Query
+        runIf: "{{ outputs.similar_viewer.size > 0 }}"
+        url: "{{ vars.weaviate_url }}"
+        className: KestraVideo
+        searchType: NEAR_VECTOR
+        vector: "{{ outputs.viewer.rows[0].vector }}"
+        filters: '{{ [{"property": "_id", "operator": "CONTAINS_NONE", "value": fromJson(outputs.seen.value)}, {"property": "_id", "operator": "CONTAINS_ANY", "value": fromJson(outputs.their_watched.body).properties.watched | jq("[.[].beacon | split(\"/\") | last]") | first}] | toJson }}'
+        limit: 5
+        returnProperties: [title, channel]
+        fetchType: FETCH
+
+      # Keeps 5 videos per list and one per channel, without repeating a video.
+      - id: pick
+        type: io.kestra.plugin.scripts.python.Script
+        taskRunner:
+          type: io.kestra.plugin.core.runner.Process
+        inputFiles:
+          lists.json: |
+            {
+              "for_you": {{ outputs.for_you.rows | toJson }},
+              "because": {{ outputs.because_you_watched.rows | toJson }}
+            }
+        script: |
+          import json
+
+          used, picks = set(), {}
+          for name, rows in json.load(open("lists.json")).items():
+              channels, picks[name] = set(), []
+              for row in rows:
+                  video = row["properties"]
+                  if row["uuid"] not in used and video["channel"] not in channels and len(picks[name]) < 5:
+                      used.add(row["uuid"])
+                      channels.add(video["channel"])
+                      picks[name].append(video)
+          print("::" + json.dumps({"outputs": picks}) + "::")
+
+      - id: report
+        type: io.kestra.plugin.core.log.Log
+        message: |
+          For {{ inputs.viewer }}:
+          {%- for video in outputs.pick.vars.for_you %}
+            {{ video.title }} ({{ video.channel }})
+          {%- endfor %}
+          Because you watched "{{ outputs.latest.row.properties.title }}":
+          {%- for video in outputs.pick.vars.because %}
+            {{ video.title }} ({{ video.channel }})
+          {%- endfor %}
+          {%- if outputs.similar_viewer.size > 0 %}
+          {{ outputs.similar_viewer.rows[0].properties.name }} has similar taste and watched:
+          {%- for row in outputs.similar_viewers_watched.rows %}
+            {{ row.properties.title }} ({{ row.properties.channel }})
+          {%- endfor %}
+          {%- endif %}
+
+    # New viewers have no taste yet, so they get popular videos.
+    else:
+      - id: popular
+        type: io.kestra.plugin.weaviate.Query
+        url: "{{ vars.weaviate_url }}"
+        className: KestraVideo
+        filters:
+          - property: views
+            operator: GREATER_THAN
+            value: 50000000
+        limit: 5
+        returnProperties: [title, channel, views]
+        fetchType: FETCH
+
+      - id: report_popular
+        type: io.kestra.plugin.core.log.Log
+        message: |
+          {{ inputs.viewer }} hasn't watched anything yet. Popular videos:
+          {%- for row in outputs.popular.rows %}
+            {{ row.properties.title }} ({{ row.properties.channel }})
+          {%- endfor %}
