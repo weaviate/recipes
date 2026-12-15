@@ -1,7 +1,7 @@
 # Weaviate on the default ports. Embeddings come from Ollama running on the host.
 services:
   weaviate:
-    image: cr.weaviate.io/semitechnologies/weaviate:1.41.2
+    image: cr.weaviate.io/semitechnologies/weaviate:1.41.3
     command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
     ports: ["8080:8080", "50051:50051"]
     environment:
