@@ -21,7 +21,7 @@ In this recipe you will:
 
 Vectors come from a small open embedding model that runs on CPU, so no API key is needed.
 
-*Tested with Weaviate `1.40.4` (Docker) and `1.40.2` (Embedded), Weaviate Python client `4.24.1` and sentence-transformers `6.2.0`.*
+*Tested with Weaviate `1.41.3` (Docker) and `1.40.2` (Embedded), Weaviate Python client `4.25.1` and sentence-transformers `6.3.0`.*
 
 *Author: Abhishek Sharma ([@abhisheksharma001](https://github.com/abhisheksharma001))*
 
