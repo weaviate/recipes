@@ -7,7 +7,7 @@
 # Host ports can be changed with the env vars below if they are already in use.
 services:
   weaviate:
-    image: cr.weaviate.io/semitechnologies/weaviate:${WEAVIATE_VERSION:-1.39.7}
+    image: cr.weaviate.io/semitechnologies/weaviate:${WEAVIATE_VERSION:-1.41.3}
     command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
     ports:
       - "${WEAVIATE_HTTP_PORT:-8080}:8080"

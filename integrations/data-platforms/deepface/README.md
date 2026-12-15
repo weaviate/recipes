@@ -15,7 +15,7 @@
 | Quantization | RQ-compressed vectors with unchanged distances |
 | What reached Weaviate | no GraphQL requests, and the `X-Weaviate-Client-Integration` header |
 
-**Versions used:** Weaviate 1.39.7 · weaviate-client 4.23.1 · deepface 0.0.102 · PyTorch backend · Facenet + OpenCV detector · Python 3.11
+**Versions used:** Weaviate 1.41.3 · weaviate-client 4.25.1 · deepface 0.0.106 · PyTorch backend · Facenet + OpenCV detector · Python 3.13
 
 **Author:** Duda Nogueira
 
