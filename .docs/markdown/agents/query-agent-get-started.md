@@ -7,7 +7,7 @@ integration: False
 agent: True
 tags: ['Query Agent']
 ---
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/weaviate/recipes/blob/main/weaviate-services/agents/query-agent-get-started.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/weaviate/recipes/blob/main/query-agent/query-agent-get-started.ipynb)
 
 # Build A Weaviate Query Agent - The E-Commerce Assistant
 

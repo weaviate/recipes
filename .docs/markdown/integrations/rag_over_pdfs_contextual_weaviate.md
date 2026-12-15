@@ -14,6 +14,8 @@ tags: ['RAG', 'PDF Parsing', 'Document Processing', 'Contextual AI', 'Integratio
 
 By Jinash Rouniyar, DevRel @ Contextual AI
 
+**Last updated:** October 2025
+
 **Versions used:**
 - Weaviate version `1.25.3`
 - Weaviate Python client `4.9.4`
@@ -29,8 +31,8 @@ In this notebook, we accomplish the following:
 * Perform multi-modal RAG using [Weaviate](https://weaviate.io/developers/weaviate/search/generative)
 
 To run this notebook, you'll need:
-* A [Contextual AI API key](https://docs.contextual.ai/user-guides/beginner-guide#get-your-api-key)
-* An [OpenAI API key](https://platform.openai.com/docs/quickstart)
+* A [Contextual AI API key](https://docs.contextual.ai/user-guides/beginner-guide#get-your-api-key) - for document parsing and content extraction
+* An [OpenAI API key](https://platform.openai.com/docs/quickstart) - for text embeddings and generative responses
 
 Note: This notebook can be run on any environment with internet access, as Contextual AI handles the parsing on their cloud infrastructure.
 
@@ -290,25 +292,55 @@ for job_info in job_data:
 
 print(f"\nProcessed {len(texts)} chunks from {len(set(titles))} documents")
 print(f"Document types: {', '.join(set(doc_types))}")
-
 ```
 
 ## 💚 Part 2: Weaviate
-### Create and configure an embedded Weaviate collection
+### Connect to your Weaviate cluster and create a collection
 
-[Embedded Weaviate](https://weaviate.io/developers/weaviate/installation/embedded) allows you to spin up a Weaviate instance directly from your application code, without having to use a Docker container. If you're interested in other deployment methods, like using Docker-Compose or Kubernetes, check out this [page](https://weaviate.io/developers/weaviate/installation) in the Weaviate docs.
+**Connect to your running Weaviate cluster (choose one option)**
+1. [Weaviate Cloud](https://console.weaviate.cloud/)
+2. [Embedded Weaviate](https://weaviate.io/developers/weaviate/installation/embedded)
+3. [Other options](https://weaviate.io/developers/weaviate/installation)
+
+**Option 1: Weaviate Cloud**
+You can create a free 14-day free sandbox on [WCD](https://console.weaviate.cloud/).
 
 ```python
+# Connect to Weaviate Cloud
+
 import weaviate
+from weaviate.auth import Auth
+from getpass import getpass
 
-# Connect to Weaviate embedded
-client_weaviate = weaviate.connect_to_embedded(
-    headers={
-        "X-OpenAI-Api-Key": openai_api_key
-    }
+if "WEAVIATE_API_KEY" not in os.environ:
+  os.environ["WEAVIATE_API_KEY"] = getpass("Weaviate API Key")
+if "WEAVIATE_URL" not in os.environ:
+  os.environ["WEAVIATE_URL"] = getpass("Weaviate URL")
+if "OPENAI_API_KEY" not in os.environ:
+  os.environ["OPENAI_API_KEY"] = getpass("OpenAI API Key")
+
+client = weaviate.connect_to_weaviate_cloud(
+    cluster_url=os.environ.get("WEAVIATE_URL"),
+    auth_credentials=Auth.api_key(os.environ.get("WEAVIATE_API_KEY")),
+    headers={"X-OpenAI-Api-Key": (os.environ.get("OPENAI_API_KEY"))}
 )
-
 ```
+
+**Option 2: Weaviate Embedded**
+Embedded Weaviate](https://weaviate.io/developers/weaviate/installation/embedded) allows you to spin up a Weaviate instance directly from your application code, without having to use a Docker container.
+
+```python
+# import weaviate
+
+# # Connect to Weaviate embedded
+# client_weaviate = weaviate.connect_to_embedded(
+#     headers={
+#         "X-OpenAI-Api-Key": openai_api_key
+#     }
+# )
+```
+
+**Create your collection**
 
 ```python
 import weaviate.classes.config as wc
@@ -549,8 +581,8 @@ This notebook demonstrates a unique RAG pipeline using Contextual AI Parser and 
 * Implement document-level metadata for better source attribution
 * Add hybrid search combining keyword and semantic search
 * Experiment with different chunking strategies for each document type
-* Use advanced RAG frameworks like [DSPy](https://weaviate.io/developers/integrations/llm-frameworks/dspy) or [LlamaIndex](https://docs.llamaindex.ai/en/stable/api_reference/storage/vector_store/weaviate/)
-* Implement [Agentic RAG](https://weaviate.io/blog/what-is-agentic-rag) for complex multi-step queries
+* End-to-end RAG agents via [Contextual AI](https://docs.contextual.ai/user-guides/beginner-guide)
+* Read more about Agentic RAG from [Weaviate](https://weaviate.io/blog/what-is-agentic-rag)
 
 ---
 

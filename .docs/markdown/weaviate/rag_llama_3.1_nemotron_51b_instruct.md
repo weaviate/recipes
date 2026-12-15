@@ -71,7 +71,7 @@ True
 
 # client = weaviate.WeaviateClient(
 #     embedded_options=EmbeddedOptions(
-#         version="1.29.0",
+#         version="latest",
 #         additional_env_vars={
 #             "ENABLE_MODULES": "text2vec-nvidia, generative-nvidia"
 #         }),

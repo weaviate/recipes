@@ -417,7 +417,7 @@ client = weaviate.connect_to_weaviate_cloud(
 #client = weaviate.connect_to_embedded()
 
 # Option 3: Locally hosted instance of Weaviate via Docker or Kubernetes
-#!docker run --detach -p 8080:8080 -p 50051:50051 cr.weaviate.io/semitechnologies/weaviate:1.29.0
+#!docker run --detach -p 8080:8080 -p 50051:50051 cr.weaviate.io/semitechnologies/weaviate:1.41.3
 #client = weaviate.connect_to_local()
 
 print(client.is_ready())

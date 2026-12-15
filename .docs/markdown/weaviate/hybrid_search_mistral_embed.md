@@ -60,7 +60,7 @@ print(client.is_ready())
 
 # client = weaviate.WeaviateClient(
 #     embedded_options=EmbeddedOptions(
-#         version="1.26.1",
+#         version="latest",
 #         additional_env_vars={
 #             "ENABLE_MODULES": "text2vec-mistral"
 #         }),
