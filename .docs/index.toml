@@ -4,6 +4,12 @@ toc = true
 colab = "https://colab.research.google.com/github/weaviate/recipes/blob/main/"
 
 [[recipe]]
+title = "Semantic Search and Reranking with AssetFeed"
+notebook = "weaviate-features/model-providers/assetfeed/semantic_search_rerank_assetfeed.ipynb"
+tags = ["Hybrid Search", "Reranking", "AssetFeed"]
+description = "Use AssetFeed embeddings to index blog posts in Weaviate, then rerank the search results with the AssetFeed reranker."
+
+[[recipe]]
 title = "Hybrid Search with Mistral"
 notebook = "weaviate-features/model-providers/mistral/hybrid_search_mistral_embed.ipynb"
 tags = ["Hybrid Search", "Mistral"]
