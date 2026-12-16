@@ -63,9 +63,9 @@ Check out Weaviate's [Integrations Documentation](https://weaviate.io/developers
 
 The Query Agent is also used from agent frameworks: see the [Query Agent README](./query-agent/README.md) for the full list.
 
-## Adding Recipes to Weaviate Docs
+## Add a recipe to the Weaviate docs
 
-Check out [this contributor guide](./.docs/README.md) to convert recipes (Jupyter Notebooks) into docs friendly markdown.
+Recipes with `docs = "page"` in `.docs/index.toml` are published as pages in the [Weaviate docs](https://docs.weaviate.io/weaviate/recipes), generated from the notebook. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the recipe contract and how to ship a recipe in one PR.
 
 ## Feedback ❓
 Please note this is an ongoing project, and updates will be made frequently. If you have a feature you would like to see, please create a GitHub issue or feel free to contribute one yourself!

@@ -1,77 +1,1321 @@
-[config]
-layout = "recipes"
-toc = true
-colab = "https://colab.research.google.com/github/weaviate/recipes/blob/main/"
+# Recipe catalogue. One [[recipe]] entry per notebook in the repo.
+# Schema and rules: CONTRIBUTING.md. Check it with `make validate`.
+
+# --- Docs pages: Search ---
 
 [[recipe]]
-title = "Hybrid Search with Mistral"
-notebook = "weaviate-features/model-providers/mistral/hybrid_search_mistral_embed.ipynb"
-tags = ["Hybrid Search", "Mistral"]
-description = "Learn how to perform hybrid search in Weaviate using Mistral models for enhanced retrieval."
+notebook = "weaviate-features/model-providers/transformers/hybrid_search_transformers.ipynb"
+title = "Run hybrid search with a local Transformers model"
+description = "Combine keyword and vector search over data embedded by a local Transformers model, with no provider API calls."
+docs = "page"
+section = "weaviate"
+slug = "hybrid-search-transformers"
+group = "search"
+tags = ["Hybrid search", "Transformers", "Local models"]
+# manual until the phase-4 rewrite: the notebook fails the CI lint today.
+verify = "manual"
+keys = []
+owner = "dudanogueira"
 
 [[recipe]]
-title = "Multi-vector RAG: Using Weaviate to search a collection of PDF documents "
+notebook = "weaviate-features/filter-strategies/filter-strategies.ipynb"
+title = "Compare filter strategies: sweeping, ACORN and PathSeer"
+description = "Compare the filtered vector search strategies on the same data and see when each one is faster."
+docs = "page"
+section = "weaviate"
+slug = "filter-strategies"
+group = "search"
+tags = ["Filtering", "ACORN", "Vector search"]
+verify = "ci"
+keys = []
+owner = "dudanogueira"
+
+[[recipe]]
 notebook = "weaviate-features/multi-vector/multi-vector-colipali-rag.ipynb"
-tags = ["ColPali", "Named Vectors"]
-description = "How to use Weaviate's multi-vector feature for querying PDF documents."
+title = "Answer questions about PDFs with ColPali multi-vectors"
+description = "Search a collection of PDF pages with ColPali multi-vector embeddings and answer questions about them."
+docs = "page"
+section = "weaviate"
+slug = "multi-vector-colipali-rag"
+group = "search"
+tags = ["Multi-vector", "ColPali", "RAG"]
+verify = "manual"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+owner = "dudanogueira"
 
 [[recipe]]
-title = "How to Use Weaviate Embedding Service"
 notebook = "weaviate-features/model-providers/weaviate/weaviate_embeddings_service.ipynb"
-tags = ["Weaviate Embeddings", "Weaviate Cloud"]
-featured = true
-description = "Learn how to utilize the Weaviate Embedding Service available on Weaviate Cloud for generating vector embeddings."
+title = "Embed and search data with Weaviate Embeddings"
+description = "Generate vector embeddings with Weaviate Embeddings on Weaviate Cloud and run hybrid search and RAG over them."
+docs = "page"
+section = "weaviate"
+slug = "weaviate_embeddings_service"
+group = "search"
+tags = ["Weaviate Embeddings", "Weaviate Cloud", "Hybrid search"]
+# manual until the phase-4 rewrite: the notebook fails the CI lint today.
+verify = "manual"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+owner = "dudanogueira"
+
+# --- Docs pages: RAG and generative ---
 
 [[recipe]]
-title = "Build A Weaviate Query Agent - The E-Commerce Assistant"
+notebook = "weaviate-features/model-providers/anthropic/rag_with_citations_anthropic_claude-3-5-sonnet.ipynb"
+title = "RAG with citations using Claude"
+description = "Retrieve passages from Weaviate and have Claude answer with citations that point back to them."
+docs = "page"
+section = "weaviate"
+slug = "rag-with-citations-claude"
+group = "rag"
+tags = ["RAG", "Anthropic", "Citations"]
+verify = "manual"
+keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+owner = "dudanogueira"
+
+# --- Docs pages: Agents ---
+
+[[recipe]]
 notebook = "query-agent/query-agent-get-started.ipynb"
-tags = ["Query Agent"]
-agent = true
-featured = true
-description = "A getting-started guide to building a Weaviate Query Agent, demonstrated with an e-commerce assistant example."
+title = "Get started with the Query Agent"
+description = "Build an e-commerce assistant with the Weaviate Query Agent that answers questions across several collections."
+docs = "page"
+section = "query-agent"
+slug = "query-agent-get-started"
+group = "agents"
+tags = ["Query Agent", "Weaviate Cloud"]
+verify = "manual"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+owner = "dudanogueira"
+
+# --- Docs pages: Ingest and integrate ---
 
 [[recipe]]
-title = "Weaviate Query Agent with Crew AI"
-notebook = "integrations/llm-agent-frameworks/crewai/crewai-query-agent-as-tool.ipynb"
-tags = ["Query Agent", "Integration"]
-integration = true
-description = "Shows how to integrate the Weaviate Query Agent as a tool within the Crew AI agent framework."
+notebook = "weaviate-features/batch/server-side-batching/server_side_batching.ipynb"
+title = "Import data with server-side batching"
+description = "Stream objects to Weaviate and let the server set the import rate, with no batch size to tune."
+docs = "page"
+section = "weaviate"
+slug = "server-side-batching"
+group = "ingest"
+tags = ["Batch import", "Ingestion"]
+verify = "ci"
+keys = []
+owner = "dudanogueira"
+
+# --- Docs pages: Operate ---
 
 [[recipe]]
-title = "Weaviate Query Agent with Haystack"
-notebook = "integrations/llm-agent-frameworks/haystack/haystack-query-agent-tool.ipynb"
-tags = ["Query Agent", "Integration"]
-integration = true
-description = "Demonstrates integrating the Weaviate Query Agent as a custom tool in the Haystack framework."
+notebook = "weaviate-features/add-named-vector/add-named-vector.ipynb"
+title = "Swap an embedding model with named vectors"
+description = "Add a named vector for a new embedding model to an existing collection and switch queries over without downtime."
+docs = "page"
+section = "weaviate"
+slug = "swap-embedding-model-named-vectors"
+group = "operate"
+tags = ["Named vectors", "Migration", "Ollama"]
+verify = "ci"
+keys = []
+owner = "dudanogueira"
 
 [[recipe]]
-title = "Weaviate Query Agent with LlamaIndex"
-notebook = "integrations/llm-agent-frameworks/llamaindex/agents/agent-workflow-with-weaviate-query-agent.ipynb"
-tags = ["Query Agent", "Integration"]
-integration = true
-description = "Illustrates how to incorporate the Weaviate Query Agent into agentic workflows built with LlamaIndex."
+notebook = "weaviate-features/quantization/rotational-quantization-rq4.ipynb"
+title = "Compress vectors with rotational quantization"
+description = "Turn on 4-bit RQ and measure how it changes memory use and recall."
+docs = "page"
+section = "weaviate"
+slug = "rotational-quantization"
+group = "operate"
+tags = ["Quantization", "RQ", "Compression"]
+verify = "ci"
+keys = []
+owner = "dudanogueira"
 
 [[recipe]]
-title = "Generative search (RAG) with AWS Bedrock"
-notebook = "weaviate-features/model-providers/aws/rag_titan-text-express-v1_bedrock.ipynb"
-tags = ["Generative Search", "RAG", "AWS"]
-description = "Learn how to perform Retrieval-augmented generation (RAG) with AWS Bedrock."
+notebook = "weaviate-features/rbac/simple-rbac.ipynb"
+title = "Control access with roles and database users"
+description = "Create users and roles with role-based access control and check what each user can do."
+docs = "page"
+section = "weaviate"
+slug = "rbac"
+group = "operate"
+tags = ["RBAC", "Security"]
+verify = "ci"
+keys = []
+owner = "dudanogueira"
 
 [[recipe]]
-title = "Generate new content with NVIDIA models and RAG"
-notebook = "weaviate-features/model-providers/nvidia/rag_llama_3.1_nemotron_51b_instruct.ipynb"
-tags = ["Generative Search", "RAG", "NVIDIA"]
-description = "Use an NVIDIA generative model with Weaviate to create new blog posts."
+notebook = "weaviate-features/multi-tenancy/multi-tenancy-automatic-tenant-creation.ipynb"
+title = "Create tenants automatically on import"
+description = "Let Weaviate create tenants on the fly when you import data for a tenant that does not exist yet."
+docs = "page"
+section = "weaviate"
+slug = "automatic-tenant-creation"
+group = "operate"
+tags = ["Multi-tenancy"]
+verify = "ci"
+keys = []
+owner = "dudanogueira"
 
 [[recipe]]
-title = "Similarity Search with Cohere"
-notebook = "weaviate-features/model-providers/cohere/similarity_search_embed_multilingual_v2.0.ipynb"
-tags = ["Similarity Search", "Cohere"]
-description = "Perform semantic (similarity) search with Weaviate and Cohere."
+notebook = "weaviate-features/ttl/time-to-live.ipynb"
+title = "Expire data with time to live (TTL)"
+description = "Configure time to live on a collection so Weaviate deletes objects automatically once they expire."
+docs = "page"
+section = "weaviate"
+slug = "time-to-live"
+group = "operate"
+tags = ["Time-to-live", "Data lifecycle"]
+verify = "ci"
+keys = []
+owner = "dudanogueira"
+
+# --- Ready to link from the docs later (renders nothing yet) ---
 
 [[recipe]]
-title = "RAG over PDFs with Contextual AI Parser and Weaviate"
+notebook = "weaviate-features/drop-vector-index/drop-vector-index.ipynb"
+title = "Drop a Vector Index in Weaviate"
+docs = "link-ready"
+keys = []
+
+[[recipe]]
+notebook = "weaviate-features/backup/incremental-backup.ipynb"
+title = "Let's ingest some content"
+docs = "link-ready"
+keys = []
+
+# --- Repo only (the default): lives in this repo, not in the docs ---
+
+[[recipe]]
+notebook = "integrations/Weaviate-Import-Example.ipynb"
+title = "Weaviate Import"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/aws/RAG_Cohere_Weaviate_v4_client.ipynb"
+title = "Retrieval-Augmented Generation with Cohere language models on Amazon Bedrock and Weaviate vector database on AWS Market place"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/aws/nova-prompt-optimizer.ipynb"
+title = "Nova Customization"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/azure/azure-function-calling.ipynb"
+title = "Weaviate Query Agent with Azure OpenAI"
+docs = "repo-only"
+keys = ["AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/google/agents/gemini-api-query-agent.ipynb"
+title = "Weaviate Query Agent with Gemini API"
+docs = "repo-only"
+keys = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/google/agents/vertex-ai-query-agent.ipynb"
+title = "Weaviate Query Agent with Vertex AI"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/google/bigquery/BigQuery-Weaviate-DSPy-RAG.ipynb"
+title = "RAGwithContextFusion"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/google/gemini/gemini-ultra/gemini-ultra-weaviate.ipynb"
+title = "Weaviate <> Google Gemini Ultra Integration Notebook"
+docs = "repo-only"
+keys = ["GEMINI_ULTRA_API_KEY", "OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/google/gemini/multimodal-and-gemini-flash/NY-Roadshow-Gemini.ipynb"
+title = "NY Roadshow Gemini"
+docs = "repo-only"
+keys = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "WCS_DEMO_KEY", "WCS_DEMO_URL"]
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/nvidia/RAPIDS/CAGRA-cuVS.ipynb"
+title = "CAGRA Demo with NVIDIA cuVS"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/cloud-hyperscalers/nvidia/agents/nvidia-query-agent-tool.ipynb"
+title = "Weaviate Query Agent with NVIDIA NIM"
+docs = "repo-only"
+keys = ["NVIDIA_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/compute-infrastructure/replicate-llama2/notebook.ipynb"
+title = "Let's define our Replicate API KEY"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "REPLICATE_API_TOKEN"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/aryn/weaviate_blog_post.ipynb"
+title = "weaviate blog post"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/data-platforms/box/weaviate_box.ipynb"
+title = "Python Jupyter Notebook Recipe: Weaviate + Box Integration RAG Chat Demo"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/data-platforms/cardinal/Cardinal____Weaviate.ipynb"
+title = "Cardinal ↔ Weaviate RAG Demo"
+docs = "repo-only"
+keys = ["AWS_KEY", "AWS_SECRET", "AWS_SECRET_ACCESS_KEY", "CARDINAL_API_KEY", "CARDINAL_URL", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/chonkie/weaviate-handshake-example.ipynb"
+title = "Chonkie and WeaviateHandshake Example"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/context-data/VectorETL.ipynb"
+title = "Data Retrieval"
+docs = "repo-only"
+
+[[recipe]]
 notebook = "integrations/data-platforms/contextual-ai/rag_over_pdfs_contextual_weaviate.ipynb"
-tags = ["RAG", "PDF Parsing", "Document Processing", "Contextual AI", "Integration"]
-integration = true
-description = "Learn how to build a powerful RAG pipeline using Contextual AI Parser for document parsing and Weaviate for vector search and generation."
+title = "Performing RAG over PDFs with Weaviate and Contextual AI Parser"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/databricks/databricks-spark-connector.ipynb"
+title = "Databricks Spark Connector and Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/data-platforms/deepface/deepface_with_weaviate.ipynb"
+title = "Face recognition with deepface and Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/data-platforms/huggingface/weaviate-collection-to-hf-dataset-hub.ipynb"
+title = "Weaviate Collection to HuggingFace Dataset Hub"
+docs = "repo-only"
+keys = ["HUGGINGFACE_TOKEN", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/ibm/docling/rag_over_pdfs_docling_weaviate.ipynb"
+title = "Performing RAG over PDFs with Weaviate and Docling"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/data-platforms/spark/spark-connector.ipynb"
+title = "⚡ Using the Spark Connector for Weaviate"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/unstructured/unstructured_weaviate.ipynb"
+title = "Install the dependencies"
+docs = "repo-only"
+keys = ["AWS_KEY", "AWS_SECRET", "OPENAI_API_KEY", "UNSTRUCTURED_API_KEY", "UNSTRUCTURED_URL", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/web-search/firecrawl/firecrawl-to-weaviate.ipynb"
+title = "Building a Vector Index from Webpages!"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/web-search/parallel/parallel-generate-web-dataset-to-weaviate.ipynb"
+title = "Curate Web Datasets with Parallel to store in Weaviate"
+docs = "repo-only"
+keys = ["PARALLEL_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/data-platforms/web-search/parallel/parallel-weaviate.ipynb"
+title = "Parallel and Weaviate"
+docs = "repo-only"
+keys = ["PARALLEL_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/agentic-rag-benchmark/vanilla-rag-vs-agentic-rag.ipynb"
+title = "Vanilla RAG versus Agentic RAG"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/agno/agno-weaviate-query-agent.ipynb"
+title = "Weaviate Query Agent with Agno"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/crewai/crewai-query-agent-as-tool.ipynb"
+title = "Weaviate Query Agent with Crew AI"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/crewai/simple-getting-started.ipynb"
+title = "CrewAI and Weaviate Getting Started Example"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "SERPER_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/decision-models/openai/blitzrank-openai-decisions.ipynb"
+title = "Rerank hybrid search results with BlitzRank: OpenAI's Decisions API vs. an LLM"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/1.Getting-Started-with-RAG-in-DSPy.ipynb"
+title = "Getting Started with RAG in DSPy"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/2.Writing-Blog-Posts-with-DSPy.ipynb"
+title = "Writing Blog Posts with DSPy Programs"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/3.Adding-Depth-to-RAG-Programs.ipynb"
+title = "Adding Depth to RAG Programs"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/4.Structured-Outputs-with-DSPy.ipynb"
+title = "... program code"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/5.Advanced-Optimizers.ipynb"
+title = "Connect DSPy to our LLMs and Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/GEPA-Hands-On-Reranker.ipynb"
+title = "GEPA Hands-On: Optimized Listwise Reranker"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WANDB_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/Meta-Agent-Generation.ipynb"
+title = "Automated Design of Agents with DSPy"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/Query-Agent-as-a-Tool.ipynb"
+title = "Weaviate Query Agent with DSPy (Simple)"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/archived-issues/Dialogue-Classifier.ipynb"
+title = "Dialogue Classifier with OpenAI and DSPy"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/dspy-and-you/Web-Research-Agent-with-Weaviate-and-You.ipynb"
+title = "Combining Web Search with Vector DBs!"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/fullstack-recipes/RAGwithPersona/4.RAG-with-Persona.ipynb"
+title = "RAG with Persona"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/fullstack-recipes/RAGwithPersona/Create-Weaviate-Schema.ipynb"
+title = "Create Weaviate Schema"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/generative_search_cohere_dspy_optimized.ipynb"
+title = "generative search cohere dspy optimized"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/llms/Command-R-Plus.ipynb"
+title = "Connect to Cohere Command-R+ LLM"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/llms/Gemini-1.5-Pro-and-Flash.ipynb"
+title = "Gemini Evaluation 5/17/24"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/llms/Llama3.ipynb"
+title = "Llama3"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dspy/recipes/RAGwithMultiAgentDebate.ipynb"
+title = "RAG with Multi-Agent Debate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dynamiq/dynamiq-getting-started.ipynb"
+title = "Getting Started with Weaviate and Dynamiq"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/dynamiq/dynamiq-research-workflow.ipynb"
+title = "Research and Report Generation using Weaviate and Dynamiq"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/anthropic/weaviate-query-agent-tool.ipynb"
+title = "Weaviate Query Agent with Anthropic"
+docs = "repo-only"
+keys = ["ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/azure-openai/azure-function-calling.ipynb"
+title = "Weaviate Query Agent with Azure OpenAI"
+docs = "repo-only"
+keys = ["AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/baseten/baseten-query-agent.ipynb"
+title = "Weaviate Query Agent with Baseten"
+docs = "repo-only"
+keys = ["BASETEN_API_KEY", "BASETEN_ENDPOINT", "OPENAI_API_KEY", "OPENAI_ENDPOINT", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/cohere/cohere-query-agent-tool.ipynb"
+title = "Weaviate Query Agent with Cohere"
+docs = "repo-only"
+keys = ["COHERE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/composio/agent.ipynb"
+title = "Setup and Dependencies"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/google-ai-studio/gemini-api-query-agent.ipynb"
+title = "Weaviate Query Agent with Gemini API"
+docs = "repo-only"
+keys = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/google-vertex-ai/vertex-ai-query-agent.ipynb"
+title = "Weaviate Query Agent with Vertex AI"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/hugging-face-smolagents/smolagents-query-tool.ipynb"
+title = "Weaviate Query Agent with Hugging Face Smolagents"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/nvidia/nvidia-query-agent-tool.ipynb"
+title = "Weaviate Query Agent with NVIDIA NIM"
+docs = "repo-only"
+keys = ["NVIDIA_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/ollama/Where-Filter-Function-Calling.ipynb"
+title = "Where Filter Function Calling"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/ollama/multi-index-ollama-and-weaviate.ipynb"
+title = "multi index ollama and weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/ollama/ollama-query-agent-tool.ipynb"
+title = "Weaviate Query Agent with Ollama"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/ollama/ollama-simple-tool-call.ipynb"
+title = "ollama simple tool call"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/openai/openai-swarm.ipynb"
+title = "Set Up Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/function-calling/together-ai/together-ai-query-agent.ipynb"
+title = "Weaviate Query Agent with Together AI"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "TOGETHER_AI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/haystack/haystack-query-agent-tool.ipynb"
+title = "Weaviate Query Agent with Haystack"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/haystack/query_expansion_haystack_weaviate.ipynb"
+title = "Advanced RAG: Query Expansion"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/langchain/LCEL/RAG-with-LangChain-LCEL-and-DSPy.ipynb"
+title = "Load Dataset (Questions derived from Weaviate's Blog Posts)"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/langchain/agents/langchain-weaviate-query-agent.ipynb"
+title = "Weaviate Query Agent with LangChain"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/langchain/example-selector-similarity/example.ipynb"
+title = "example"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/langchain/loading-data/langchain-simple-pdf-multitenant.ipynb"
+title = "Multilanguage RAG filtering by multiple PDFs per tenant with Langchain and OpenAi"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/langchain/loading-data/langchain-simple-pdf.ipynb"
+title = "Multilanguage RAG filtering by multiple PDFs with Langchain and OpenAi"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/langchain/rag-with-multi-tenancy/enterprise_multitenant_rag.ipynb"
+title = "RUNNING THIS NOTEBOOK"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/letta/letta-demo.ipynb"
+title = "How to build Agents with Weaviate and Letta!"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/agent-memory/Memory_with_LlamaIndex_Weaviate_and_Gemini.ipynb"
+title = "Memory with LlamaIndex, Weaviate, and Gemini"
+docs = "repo-only"
+keys = ["GOOGLE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/agents/agent-workflow-with-weaviate-query-agent.ipynb"
+title = "Weaviate Query Agent with LlamaIndex"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/agents/llama-index-weaviate-assistant-agent.ipynb"
+title = "Agent vs No Agent"
+docs = "repo-only"
+keys = ["COHERE_APIKEY", "OPENAI_APIKEY", "WEAVIATE_API_KEY", "WEAVIATE_DOCS_URL", "WEAVIATE_ISSUES_KEY", "WEAVIATE_ISSUES_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/data-loaders-episode1/episode1.ipynb"
+title = "LlamaIndex Episode 1 🦙"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/indexes-episode2/indexes-in-llamaindex.ipynb"
+title = "indexes in llamaindex"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/recursive-query-engine/recursive-retrieval.ipynb"
+title = "Installations"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/retrieval-augmented-generation/advanced_rag.ipynb"
+title = "Advanced RAG with LlamaIndex"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/retrieval-augmented-generation/naive_rag.ipynb"
+title = "Naive RAG with LlamaIndex"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/self-correcting-query-engine/self-correcting.ipynb"
+title = "Configuration"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/simple-query-engine/simple-query-engine.ipynb"
+title = "simple query engine"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/sql-router-query-engine/sql-query-router.ipynb"
+title = "Installations"
+docs = "repo-only"
+keys = ["OPENAI_APIKEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/llamaindex/sub-question-query-engine/sub_question_query_engine.ipynb"
+title = "Installations"
+docs = "repo-only"
+keys = ["OPENAI_APIKEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/mem0/quickstart_mem0_with_weaviate.ipynb"
+title = "How to integrate Long-Term Memory for AI Agents with Mem0 and Weaviate"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/modaic/modaic-weaviate.ipynb"
+title = "Modaic and Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/pydantic/logfire-weaviate.ipynb"
+title = "Pydantic AI Logfire and Weaviate"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/pydantic/multimodal-qa.ipynb"
+title = "Multimodal Pydantic AI Agent"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/pydantic/pydantic-weaviate-query-tool.ipynb"
+title = "Weaviate Query Agent with Pydantic"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/semantic-kernel/Chatbot_RAG_Weaviate.ipynb"
+title = "Introduction - A Chatbot that uses RAG with Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/semantic-kernel/RetrievalAugmentedGeneration_Weaviate.ipynb"
+title = "Introduction - Retrieval Augmented Generation using Weaviate and SK"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/semantic-kernel/dotnet/Chatbot_RAG_Weaviate.ipynb"
+title = "Introduction - RAG Chatbot with Semantic Kernel"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/semantic-kernel/dotnet/RetrievalAugmentedGeneration_Weaviate (1).ipynb"
+title = "Introduction - RAG with Semantic Kernel"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/semantic-kernel/dotnet/weaviate-persistent-memory.ipynb"
+title = "weaviate persistent memory"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/llm-agent-frameworks/semantic-kernel/weaviate-persistent-memory.ipynb"
+title = "weaviate persistent memory"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/operations/aimon/reranking_and_evaluation.ipynb"
+title = "Improve Quality of your LLM Application and RAG Relevance with AIMon"
+docs = "repo-only"
+keys = ["AIMON_API_KEY", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/apple/embedding_visualization_embedding_atlas.ipynb"
+title = "Embedding visualization using Embedding Atlas and Weaviate"
+docs = "repo-only"
+keys = ["HF_TOKEN"]
+
+[[recipe]]
+notebook = "integrations/operations/cleanlab/rag_with_weaviate_and_cleanlab.ipynb"
+title = "Deploy Trustworthy RAG with Weaviate and Cleanlab"
+docs = "repo-only"
+keys = ["CLEANLAB_API_KEY", "OPENAI_API_KEY", "WCD_DEMO_RO_KEY", "WCD_DEMO_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/comet/Opik-Tracing-and-Evals.ipynb"
+title = "Example RAG with Opik Tracing and Evals"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/deepeval/rag_evaluation_deepeval.ipynb"
+title = "RAG Evaluation with DeepEval"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/langtrace/weaviate_observability.ipynb"
+title = "1. Setup Langtrace & Weaviate"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WCS_DEMO_RO_KEY", "WCS_DEMO_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/langwatch/weaviate_dspy_visualization.ipynb"
+title = "DSPy with Weaviate + LangWatch DSPy Visualizer"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "integrations/operations/nomic/vector_space_visual.ipynb"
+title = "Download data"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/operations/patronus/lynx-query-agent.ipynb"
+title = "Patronus Lynx Hallucination Detection"
+docs = "repo-only"
+keys = ["PATRONUS_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/patronus/percival-demo.ipynb"
+title = "Accelerate Complex AI Agent Development with Percival"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/ragas/RAGAs-RAG-langchain.ipynb"
+title = "Step 1: Collect and load data"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "integrations/operations/ragas/ragas-demo.ipynb"
+title = "Ragas part"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/trulens/query-agent-evaluation-with-trulens.ipynb"
+title = "Query Agent Evaluation"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "integrations/operations/weights_and_biases/wandb_logging_RAG_dspy_cohere.ipynb"
+title = "wandb logging RAG dspy cohere"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "query-agent/search-mode-get-started.ipynb"
+title = "Query Agent Search Mode - Minimal Example"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/backup/simple-filesystem-backup.ipynb"
+title = "Simple Backup"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/batch/ingest-retry/ingest_with_retry.ipynb"
+title = "Ingest Data with Retry"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/classification/knn-classification.ipynb"
+title = "kNN classification with vector search"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/classification/zero-shot-classification.ipynb"
+title = "Zero-shot classification with vector search"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/evaluation/evaluation_metrics_information_retrieval.ipynb"
+title = "Evaluation metrics for Retrieval and Recommendation Systems"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/evaluation/how_to_choose_an_embedding_model.ipynb"
+title = "How to Choose an Embedding Model"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/filters/filter_contains_all.ipynb"
+title = "ContainsAll and ContainsAny Filter Demonstration"
+docs = "repo-only"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/filters/filter_none.ipynb"
+title = "Filtering by null values"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/media-search/image_search_clip.ipynb"
+title = "Image Search with CLIP"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/media-search/image_search_voyageai.ipynb"
+title = "Image Search with VoyageAI"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/media-search/media_search_bind.ipynb"
+title = "Image Audio Video Search with Meta AI ImageBind"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/media-search/twelvelabs/TwelveLabs_Weaviate_RAG_Colab.ipynb"
+title = "Twelve Labs Video RAG with Weaviate"
+docs = "repo-only"
+keys = ["TL_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/anthropic/rag_anthropic_claude-3-opus.ipynb"
+title = "Generative Search with Anthropic"
+docs = "repo-only"
+keys = ["ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/aws/multi-modal-search-nova-embeddings.ipynb"
+title = "Multimodal Search with Nova Embeddings"
+docs = "repo-only"
+keys = ["AWS_ACCESS_KEY", "AWS_SECRET_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/aws/rag_nova_lite_bedrock.ipynb"
+title = "RAG with AWS Nova Lite on Bedrock and Weaviate"
+docs = "repo-only"
+keys = ["AWS_ACCESS_KEY", "AWS_SECRET_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/aws/rag_titan-text-express-v1_bedrock.ipynb"
+title = "rag titan text express v1 bedrock"
+docs = "repo-only"
+keys = ["AWS_ACCESS_KEY", "AWS_SECRET_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/aws/similarity_search_sagemaker.ipynb"
+title = "similarity search sagemaker"
+docs = "repo-only"
+keys = ["AWS_ACCESS_KEY", "AWS_SECRET_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/aws/similarity_search_titan-embed-text-v2:0_bedrock.ipynb"
+title = "similarity search titan embed text v2:0 bedrock"
+docs = "repo-only"
+keys = ["AWS_ACCESS_KEY", "AWS_SECRET_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/azure-openai/hybrid_search_azure_openai.ipynb"
+title = "Hybrid Search with Azure OpenAI"
+docs = "repo-only"
+keys = ["AZURE_OPENAI_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/azure-openai/similarity_search_azure_openai.ipynb"
+title = "Similarity Search with Azure OpenAI"
+docs = "repo-only"
+keys = ["AZURE_OPENAI_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/cohere/hybrid_search_embed-english-v3_bedrock.ipynb"
+title = "hybrid search embed english v3 bedrock"
+docs = "repo-only"
+keys = ["AWS_ACCESS_KEY", "AWS_SECRET_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/cohere/hybrid_search_embed_multilingual_v3.0.ipynb"
+title = "What next?"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/cohere/hybrid_search_multilingual_v2.0.ipynb"
+title = "hybrid search multilingual v2.0"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/cohere/rag_command_xlarge_nightly.ipynb"
+title = "rag command xlarge nightly"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/cohere/similarity_search_embed_multilingual_v2.0.ipynb"
+title = "similarity search embed multilingual v2.0"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/contextual/rag_contextual_v2.ipynb"
+title = "Generative Search with Contextual AI"
+docs = "repo-only"
+keys = ["CONTEXTUALAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/databricks/hybrid_search_databricks.ipynb"
+title = "Hybrid Search with Databricks"
+docs = "repo-only"
+keys = ["DATABRICKS_TOKEN", "EMBEDDING_ENDPOINT", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/databricks/rag_databricks.ipynb"
+title = "rag databricks"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/databricks/similarity_search_databricks.ipynb"
+title = "Similarity Search with Databricks"
+docs = "repo-only"
+keys = ["DATABRICKS_TOKEN", "EMBEDDING_ENDPOINT", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/deepseek/rag_deepseek_r1:1.5b.ipynb"
+title = "A Game Recommender RAG with DeepSeek & Ollama"
+docs = "repo-only"
+keys = ["OPENAI_APIKEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/digitalocean/digitalocean_rerank.ipynb"
+title = "Retrieve, rerank and generate with DigitalOcean Serverless Inference"
+docs = "repo-only"
+keys = ["DIGITALOCEAN_APIKEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/audio_rag_gemini.ipynb"
+title = "Audio RAG with Weaviate & Google Gemini"
+docs = "repo-only"
+keys = ["GOOGLE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/hybrid_search_embedding_001.ipynb"
+title = "Hybrid Search with Gemini"
+docs = "repo-only"
+keys = ["GEMINI_API_KEY", "VERTEX_AI_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/multimodal_pdf_rag_gemini.ipynb"
+title = "Multimodal PDF RAG with Weaviate & Google Gemini"
+docs = "repo-only"
+keys = ["GOOGLE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/rag_gemma_3_270M_ollama.ipynb"
+title = "Local RAG with Gemma 3 270M and Weaviate"
+docs = "repo-only"
+keys = ["WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/rag_google_add_model.ipynb"
+title = "You should store your key as an env variable"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/similarity_search_embedding_001.ipynb"
+title = "You should store your key as an env variable"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/similarity_search_gemini_embeddings_byov.ipynb"
+title = "Vector search with Gemini Embeddings"
+docs = "repo-only"
+keys = ["GOOGLE_AI_STUDIO_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/similarity_search_gemma_embeddings_transformers.ipynb"
+title = "Similarity search with Gemma Embeddings and Weaviate's text2vec-transformers module"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/google/video_rag_gemini.ipynb"
+title = "Video RAG with Weaviate & Google Gemini"
+docs = "repo-only"
+keys = ["GOOGLE_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/huggingface/hybrid_search_all_MiniLM_L6_v2.ipynb"
+title = "hybrid search all MiniLM L6 v2"
+docs = "repo-only"
+keys = ["HF_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/huggingface/similarity_search_all_MiniLM_L6_v2.ipynb"
+title = "Similarity search with all_MiniLM_L6_v2 via Hugging Face and Weaviate"
+docs = "repo-only"
+keys = ["HF_TOKEN", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/lighton/similarity_search_byov_modern-colbert.ipynb"
+title = "Multi-vector embeddings with ModernColBERT"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/lighton/similarity_search_byov_reason_moderncolbert.ipynb"
+title = "Multi-vector embeddings with Reasoning-ModernColBERT"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/lighton/similarity_search_byov_reason_moderncolbert_comparison.ipynb"
+title = "Comparison of Agentic RAG vs Reason-ModernColBERT"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/meta/rag_llama_2_ollama.ipynb"
+title = "Local RAG with Ollama and Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/meta/rag_llama_3.1_70b_instruct_friendliai.ipynb"
+title = "Generative Search with FriendliAI"
+docs = "repo-only"
+keys = ["FRIENDLI_API_KEY", "VOYAGE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/meta/rag_llama_3_ollama.ipynb"
+title = "Local RAG with Ollama and Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/minimax/rag_minimax_m3.ipynb"
+title = "Generative Search with MiniMax"
+docs = "repo-only"
+keys = ["MINIMAX_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/mistral/hybrid_search_mistral_embed.ipynb"
+title = "Hybrid Search with Mistral"
+docs = "repo-only"
+keys = ["MISTRAL_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/mistral/rag_open_mistral_7b.ipynb"
+title = "Generative Search with Mistral"
+docs = "repo-only"
+keys = ["MISTRAL_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/mistral/similarity_search_mistral_embed.ipynb"
+title = "Similarity Search with Mistral"
+docs = "repo-only"
+keys = ["MISTRAL_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/nomic-ai/similarity_search_byov_modernbert.ipynb"
+title = "Generating Embeddings for Vector Search with ModernBERT in Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/nvidia/hybrid_search_nv_embed_v1.ipynb"
+title = "Hybrid Search with NVIDIA"
+docs = "repo-only"
+keys = ["NVIDIA_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/nvidia/rag_llama_3.1_nemotron_51b_instruct.ipynb"
+title = "Generative Search with NVIDIA"
+docs = "repo-only"
+keys = ["NVIDIA_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/nvidia/similarity_search_nv_embed_v1.ipynb"
+title = "Similarity Search with NVIDIA"
+docs = "repo-only"
+keys = ["NVIDIA_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/openai/hybrid_search_ada_002.ipynb"
+title = "hybrid search ada 002"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/openai/rag_gpt-5.ipynb"
+title = "RAG with OpenAI GPT-5"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/openai/rag_gpt-oss-20b.ipynb"
+title = "Local RAG with OpenAI gpt-oss:20b via Ollama"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/openai/rag_gpt_4.ipynb"
+title = "Generative Search with OpenAI"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/openai/similarity_search_ada_002.ipynb"
+title = "similarity search ada 002"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/openai/similarity_search_multilingual_japanese.ipynb"
+title = "similarity search multilingual japanese"
+docs = "repo-only"
+keys = ["OPENAI_APIKEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/snowflake/hybrid_search_artic_embed_s.ipynb"
+title = "hybrid search artic embed s"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/snowflake/similarity_search_artic_embed_s.ipynb"
+title = "similarity search artic embed s"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/transformers/similarity_search_mmBERT_transformers.ipynb"
+title = "Similarity search with Multilingual ModernBERT (mmBERT) via Hugging Face and Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/transformers/similarity_search_transformers.ipynb"
+title = "Similarity search with Weaviate's text2vec-transformers module"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/voyage/similarity_search_law-2.ipynb"
+title = "similarity search law 2"
+docs = "repo-only"
+keys = ["VOYAGE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/model-providers/xai/rag_grok_2_latest.ipynb"
+title = "Generative Search with xAI"
+docs = "repo-only"
+keys = ["WEAVIATE_URL", "XAI_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/multi-tenancy/multi-tenancy-example.ipynb"
+title = "🗂️ Multi-Tenancy in Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/multi-tenancy/multi-tenant-academy-course.ipynb"
+title = "Multi-tenant operations"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/multi-vector/hfresh-muvera.ipynb"
+title = "Multi-vector Search on HFresh with MUVERA"
+docs = "repo-only"
+keys = ["JINAAI_APIKEY"]
+
+[[recipe]]
+notebook = "weaviate-features/quantization/ScalarQuantizationExample.ipynb"
+title = "ScalarQuantizationExample"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/quantization/product-quantization/PQ_compression_cohere.ipynb"
+title = "Enabling Product Quantization(PQ) Vector Compression for your Class"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/quantization/product-quantization/PQ_compression_openai.ipynb"
+title = "Enabling Product Quantization(PQ) Vector Compression for your Class"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/replica-movement/scale-up-and-down.ipynb"
+title = "Replica Movement in Weaviate"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/reranking/cohere-ranking/cohere_rerank_speed_test.ipynb"
+title = "Rerank Latency Test"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/reranking/cohere-ranking/finetune-reranker/demo.ipynb"
+title = "Fine-Tuning a Reranker using Cohere"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/reranking/cohere-ranking/simple-reranking/cohere-ranking.ipynb"
+title = "cohere ranking"
+docs = "repo-only"
+keys = ["COHERE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/reranking/contextual-reranking/rerank_contextual.ipynb"
+title = "Reranking with Contextual AI"
+docs = "repo-only"
+keys = ["CONTEXTUALAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+[[recipe]]
+notebook = "weaviate-features/reranking/decision-models/christmas-gift-finder/christmas-gift-finder.ipynb"
+title = "The Christmas gift finder: decision models as rerankers"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/reranking/decision-models/pokedex-decision-reranker.ipynb"
+title = "Gotta rerank 'em all: decision models as rerankers"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/reranking/openai-ranking/listwise-ranking-openai.ipynb"
+title = "Listwise Reranking using OpenAI"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/reranking/voyageai-ranking/simple-reranking/voyageai-ranking.ipynb"
+title = "voyageai ranking"
+docs = "repo-only"
+keys = ["VOYAGEAI_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/reranking/voyageai-ranking/voyage_rerank_speed_test.ipynb"
+title = "Rerank Latency Test"
+docs = "repo-only"
+keys = ["VOYAGE_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/search-rest-api/search-rest-api.ipynb"
+title = "The Weaviate Search REST API"
+docs = "repo-only"
+keys = ["COHERE_APIKEY"]
+
+[[recipe]]
+notebook = "weaviate-features/services-research/contextual_document_embeddings.ipynb"
+title = "Contextual Document Embeddings"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/services-research/contextual_retrieval.ipynb"
+title = "Contextual Retrieval"
+docs = "repo-only"
+keys = ["ANTHROPIC_API_KEY"]
+
+[[recipe]]
+notebook = "weaviate-features/services-research/late_chunking.ipynb"
+title = "late chunking"
+docs = "repo-only"
+
+[[recipe]]
+notebook = "weaviate-features/services-research/late_chunking_berlin.ipynb"
+title = "Late Chunking with Weaviate"
+docs = "repo-only"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]

@@ -1,83 +1,67 @@
-## Adding recipes to Weaviate Docs
+# Recipe tooling
 
-In your PR, you should make sure you've completed the following steps:
+The scripts in this folder turn recipe notebooks into Weaviate docs pages and check them. Contributors use them through the `Makefile` at the repo root. The rules they enforce are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-1. Add an entry for your recipe into `index.toml`. Add any relevant and optional tags: `tags: a list of topic tags`, `agent: true or false`, `integration: true or false` etc.
-2. `pip install -r requirements.txt`
-3. `python scripts/generate_markdowns.py`: This will generate a markdown version of your recipe including the frontmatter needed for the website. Check that the markdown looks correct and fix any errors that running this script causes.
-4. Create the PR which should includes: your recipe, an edit to the `index.toml` as well as the generated markdown in `markdowns/`
+Generated pages are never committed to this repo. The sync workflow writes them into `weaviate/docs` through one pull request.
 
-After you have created the markdown files and updated the `index.toml` file, you can copy them into the Weaviate Docs repository and create a PR.
+## Files
 
-> [!IMPORTANT]
-> Make sure you adhere to these rules: 
-> - Use the tag `description` in the `index.toml` file for LLM friendliness. 
-> - Any JSX element can be written with a self-closing tag, and every element must be closed. The image tag, for example, must always be written as <img/> (and not <img>) in order to be valid JSX that can be transpiled. 
-> - Handling images: If your recipe has an image displayed in it, we recommend embedding the image via it's GitHub URL. Images generated from code can't be transformed into markdown so instead save them and explicitly import them into the notebook.
-> - If you are making changed to the `recipes` repository layout, please make sure you've corrected the recipe paths in `index.toml` if they have changed location!
+| File | What it does |
+|---|---|
+| `index.toml` | One `[[recipe]]` entry per notebook: docs status, page fields, verification mode, keys, owner |
+| `scripts/recipes_index.py` | Shared schema, notebook discovery and scanning used by every script |
+| `scripts/validate_index.py` | Checks `index.toml` against the schema and that every notebook has an entry. `--suggest` prints starter entries |
+| `scripts/lint_notebooks.py` | Banned APIs, secrets in code and outputs, the CI budget and install pins. `--report-only`, `--changed-from REF` (notebook files changed), `--entry-changed-from REF` (index entries changed), `--pages`, `--json FILE` |
+| `scripts/notebook_converter.py` | Converts one notebook to MDX: frontmatter, generated marker, `RecipeHeader`, MDX-safe escaping, images, pinned links |
+| `scripts/generate_markdown.py` | Renders page notebooks (or any notebook with `--notebook`) into a scratch folder in the docs layout |
+| `scripts/sync_docs.py` | Writes the pages, images, `src/data/recipes.json`, `src/data/recipes-sync.json` and redirects into a docs checkout |
+| `scripts/check_mdx.mjs` | Compiles pages with MDX 3 and the docs remark plugins, and checks that referenced images exist |
+| `scripts/ci_plan.py` | Lists the `verify = "ci"` notebooks CI runs, with their compose file and keys |
+| `scripts/run_notebook.py` | Executes one notebook with papermill in CI, writes its tested-with result and redacts secrets from the executed copy |
+| `tests/` | pytest tests for the validator, linter, converter and sync |
+| `package.json` | Pinned Node packages for `check_mdx.mjs` |
 
-## Jupyter Notebook to Markdown converter
-
-This tool converts Jupyter notebooks to Markdown format optimized for Docusaurus documentation.
-The `generate_markdown.py` script processes Jupyter notebooks defined in the `/index.toml` configuration file, converting them to Markdown files with appropriate frontmatter, formatting, and enhancements for display in a Docusaurus documentation site.
-
-### Usage
+## Commands
 
 ```bash
-python generate_markdown.py [--config CONFIG_PATH] [--output OUTPUT_DIR]
+pip install -r .docs/requirements.txt
+make validate
+make lint                                   # report for every notebook
+make lint-changed BASE=origin/main          # strict, on notebook files changed since BASE
+make preview NB=path/to/notebook.ipynb      # render one page and compile it
+make test
 ```
 
-Arguments:
+To sync every page into a local docs checkout:
 
-- `--config`: Path to the TOML configuration file (default: `/index.toml`)
-- `--output`: Base directory for markdown output (default: `/markdowns`)
-
-### Configuration File Structure
-
-The items in the `index.toml` configuration file should have the following structure:
-
-```toml
-[[recipe]]
-title = "My Notebook Title"
-notebook = "path/to/notebook.ipynb"
-featured = false
-integration = false
-agent = false
-tags = ["tag1", "tag2"]
+```bash
+python3 .docs/scripts/sync_docs.py --docs-dir <path to your weaviate/docs checkout>
 ```
 
-### What the script does
+## What the sync owns in the docs repo
 
-1. Reads the TOML configuration file that specifies notebooks to convert
-2. For each notebook:
-   - Generates frontmatter with metadata (title, tags, etc.)
-   - Adds a Colab badge for easy opening in Google Colab
-   - Converts the notebook content to Markdown
-   - Applies various transformations to make it Docusaurus-compatible
-   - Outputs the transformed Markdown to the specified directory
+- Pages under `docs/<section>/recipes/` that start with the marker `{/* Generated from weaviate/recipes@<sha> <notebook>. Do not edit here: edit the notebook. */}`
+- Everything under `static/img/recipes/`, one folder per page: `static/img/recipes/<section>/<slug>/`
+- `src/data/recipes.json` (the catalogue the docs components read)
+- `src/data/recipes-sync.json` (`{"source_sha": ...}`, the recipes commit of the last full sync)
+- Entries it appends to `src/data/recipes-redirects.json`
 
-The `notebook_converter.py` script performs the following steps in the conversion process:
+Each page is pinned to the last commit that changed its notebook: the marker, `github_url`, `colab_url` and `source_sha` all use that full sha, so a page only changes when its notebook does.
 
-1. **Generate Frontmatter**: Creates YAML frontmatter with metadata from the configuration
-2. **Add Colab Badge**: Inserts an HTML badge after frontmatter for easy opening in Google Colab
-3. **Load & Clean Notebook**: Processes the notebook and cleans Colab-specific dataframe outputs
-4. **Convert to Markdown**: Uses nbconvert to transform the notebook to Markdown
-5. **Format Indented Output**: Properly formats code output blocks with ```text markers
-   - Preserves Python code within output blocks
-   - Escapes backticks within output blocks
-   - Strips ANSI color codes from outputs
-6. **Clean HTML Tags**: Removes span tags from pre blocks and transforms style attributes to React format
-7. **Apply Docusaurus Fixes**: Converts inline styles to React style format
-8. **Escape Special Characters**: Handles special characters for MDX compatibility
-9. **Fix Image Paths**: Updates image paths to reference the GitHub repository
-10. **Remove WhatNext Component**: Removes WhatNext import and component references
-11. **Remove First H1 Heading**: Removes the first H1 heading if it exists
-12. **Write Output**: Saves the processed Markdown to the output directory
+Hand-written pages, without the marker, are never touched. If a hand-written file sits where a generated page goes (`<slug>.md` or `<slug>.mdx`), the sync stops and lists it. Run it once with `--adopt` to replace those files.
 
-### Output Structure
+When a page stops being a page, the sync deletes it and its images and adds a redirect to the notebook on GitHub. When its slug changes, the redirect points at the new page (an internal `/<section>/recipes/<slug>` path).
 
-The output will be organized into subdirectories based on notebook type:
+`tested` in `recipes.json` comes from `--tested-json`: the weekly CI run for `verify = "ci"` pages, or a release hand-check for `verify = "manual"` pages. Each value is `{weaviate, client, date}`, and any field may be `"unknown"`. Other runs keep the existing value.
 
-- `agents/` - For agent-related notebooks
-- `integrations/` - For integration-related notebooks
-- `weaviate/` - For general Weaviate notebooks
+## How the converter renders a notebook
+
+- Frontmatter from `index.toml`: `title`, `description`, `sidebar_label`, `displayed_sidebar`, `custom_edit_url`, `keywords`.
+- The generated marker, then `import RecipeHeader` and `<RecipeHeader slug=... section=... />`. The docs component renders the title area, buttons and tested-with banner.
+- The Colab badge and the first H1 are removed.
+- Markdown cells: known HTML tags are kept as JSX (void tags self-closed, `style` and `class` converted), unbalanced or unknown tags and stray `<`, `{`, `}` and `$` are escaped (so `$` math shows as text), HTML comments are dropped, and lines starting with `import` or `export` are escaped. Colab table-of-contents links (`#scrollTo=...`) keep their text and lose the link.
+- Code cells become `python` blocks. Outputs become `text` blocks titled Output, with ANSI codes removed and long outputs cut at 200 lines. Standard error and widget outputs are dropped.
+- Images: figures referenced by relative path or by a `github.com/weaviate/recipes` URL are copied to `static/img/recipes/<section>/<slug>/`. A path that leaves the repo is dropped with a warning. Base64 output images and cell attachments are written out as files.
+- Links into this repo are pinned to the notebook's last commit.
+
+The converter uses only the Python standard library and gives byte-identical output for the same notebook, entry and commit.

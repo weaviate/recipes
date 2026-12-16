@@ -1,0 +1,97 @@
+# Contributing a recipe
+
+A recipe is one Jupyter notebook that solves one task with Weaviate, end to end. The notebook is the only source. Some recipes are also published as pages in the [Weaviate docs](https://docs.weaviate.io/weaviate/recipes). Those pages are generated from the notebook by CI, so you never edit Markdown by hand in either repository.
+
+This guide is the recipe contract. CI checks the rules marked (CI).
+
+## Ship a recipe in one PR
+
+Before you start: the tooling needs Python 3.11 or newer, Node.js 22 and `make`. The notebooks themselves run on Python 3.10 or newer. Install the tooling with `pip install -r .docs/requirements.txt`. `make preview` installs its Node packages into `.docs/node_modules` on first use.
+
+1. Copy [`templates/recipe-template.ipynb`](./templates/recipe-template.ipynb) into the folder that fits the recipe, for example `weaviate-features/<feature>/`.
+2. Write the recipe. Run it top to bottom against Weaviate and keep the outputs.
+3. Add an entry for it in [`.docs/index.toml`](./.docs/index.toml). `python3 .docs/scripts/validate_index.py --suggest` prints a starter entry for every notebook that has none.
+4. Check it locally:
+
+   ```bash
+   make validate                                  # the index entry
+   make lint                                      # the lint report for every notebook
+   make preview NB=weaviate-features/x/x.ipynb    # render the docs page and compile it
+   ```
+
+   `make preview` writes the page to `.docs/.preview/` and compiles it with the same MDX toolchain as the docs. Set `DOCS_DIR=<path to your weaviate/docs checkout>` to also write the page into a local docs checkout and look at it with `yarn start` there.
+5. Open the PR. CI validates the index, lints the notebooks you changed, renders every docs page, compiles it, and runs your notebook if it has `verify = "ci"`. The rendered pages are attached to the run as the `recipe-pages` artifact.
+
+After the merge, a workflow opens or updates one pull request in `weaviate/docs` on the branch `recipes-sync`. A docs maintainer merges it by hand.
+
+## Scope and shape
+
+- One recipe solves one task. Title it by the outcome, for example "Answer questions about PDFs with ColPali multi-vectors", not "ColPali demo".
+- The first cell says what you will build, how long it takes, what you need (accounts, keys, hardware) and links the docs pages it relies on.
+- It runs top to bottom in under 10 minutes on a laptop or free Colab, with no manual steps between cells. CI runs `ci` recipes this way.
+- It ends with a cleanup cell that deletes what it created and closes the client.
+
+## Code
+
+- Use the standard connection cell from the template: local Docker or Weaviate Cloud, chosen by environment variables. Use Embedded Weaviate only when the recipe is about Embedded.
+- Read every key from environment variables or Colab secrets. No key, URL with a token or account ID in code or in outputs. (CI)
+- Use current APIs only. These are banned: `weaviate.Client(`, `connect_to_wcs`, `Configure.Vectorizer`, the v3 query builders (`client.query.get`, `.with_near_text` and friends) and retired model names such as `gpt-3.5`, `text-davinci`, `claude-2` and `claude-3-`. (CI)
+- Pin dependencies in the install cell with a lower and an upper bound, for example `weaviate-client>=4.18,<5`. (CI)
+- Make it re-runnable: delete the collection if it exists before you create it.
+- Use small, public datasets with a stated license, loaded from Hugging Face or from `datasets/` in this repo.
+
+## Keys and CI
+
+A recipe with `verify = "ci"` runs in CI on every PR that changes its notebook file and, if it is a docs page, every week. A PR from a fork does not run recipes that need keys, because GitHub does not pass secrets to it. CI can only give it these keys, and only the ones its entry lists in `keys`:
+
+`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `COHERE_API_KEY`, `JINAAI_API_KEY`, `WEAVIATE_URL`, `WEAVIATE_API_KEY`
+
+To run in CI, a recipe must also stay inside this budget. (CI)
+
+- No third-party embedding calls. Get vectors from a local model module (for example `text2vec-transformers` or `text2vec-ollama`), from a precomputed-vector dataset, or from Weaviate Embeddings (`text2vec-weaviate` on Weaviate Cloud), which is allowed.
+- At most 5 generative calls, each with a small `max_tokens`. The lint counts generative call sites in the code, so a call inside a loop counts once: keep loops over generative calls out of `ci` recipes. A `.generate.` query with `single_prompt` makes one generative call per result, so it needs a literal `limit` of 5 or less.
+
+Recipes that need other keys, call a third-party embedding provider or make more than 5 generative calls use `verify = "manual"`. They are checked by hand against each Weaviate release.
+
+CI runs local recipes against Weaviate 1.41.3 with the shared compose files in `weaviate-features/_docker/`, or with the compose file in the recipe's own folder if it has one.
+
+## Metadata: `.docs/index.toml`
+
+Every notebook in the repo has one `[[recipe]]` entry. `make validate` fails when a notebook has no entry or an entry points at a missing file, so update the entry in the same PR when you move or rename a notebook. (CI)
+
+| Field | Required | Values |
+|---|---|---|
+| `notebook` | always | Path from the repo root |
+| `title` | always | Outcome-first title |
+| `docs` | no | `page`, `link-ready` or `repo-only` (the default) |
+| `description` | pages | One sentence |
+| `section` | pages | `weaviate` or `query-agent` |
+| `slug` | pages | The page URL, unique per section. Keep it stable |
+| `group` | pages | `search`, `rag`, `agents`, `ingest`, `operate` or `evaluate` |
+| `tags` | no | List of strings |
+| `verify` | no | `ci` or `manual` (the default) |
+| `keys` | no | Environment variables the notebook reads. For `ci`, only the CI keys above |
+| `min_weaviate` | no | For example `"1.41.0"` |
+| `owner` | no | GitHub handle of the maintainer, without `@` |
+
+The `docs` value decides what the docs show:
+
+- `page`: the recipe is a page in the docs, generated from the notebook. Pages need `description`, `section`, `slug` and `group`.
+- `link-ready`: the recipe is good enough to link from the docs later. Nothing renders yet.
+- `repo-only`: the recipe lives in this repo and the docs do not mention it.
+
+To put a recipe in the docs, set `docs = "page"` and fill in the page fields. To take it out, set `docs` back to `repo-only`. The sync deletes the page and redirects its URL to the notebook on GitHub. Changing a `slug` redirects the old URL to the new page.
+
+## Rendering
+
+- Commit the outputs. For `ci` recipes they come from a real run, and for `manual` recipes from the release check.
+- Keep images in a `figures/` folder next to the notebook and reference them by relative path. The sync copies them into the docs. Plots in outputs are copied too.
+- Never edit generated Markdown. If a notebook renders badly, fix the notebook or the converter in `.docs/scripts/`.
+- Docs pages use the docs style: sentence-case headings, short paragraphs, bold key terms and links on first mention.
+- `$` in markdown cells is shown as a literal dollar sign. LaTeX math is not rendered, so write formulas as text or as an image.
+- The docs page adds the title, the Colab and GitHub buttons and the "tested with" banner. Do not add a Colab badge for the docs. The converter removes the badge and the first H1.
+
+## Review
+
+- A merge needs green CI and one approval from a CODEOWNER.
+- Weaviate staff review community recipes within two weeks, or close them with a reason.
