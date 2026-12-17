@@ -283,7 +283,9 @@ class Renderer:
             if val is None:
                 attrs.append(key)
             else:
-                attrs.append(f"{key}={json.dumps(val, ensure_ascii=False)}")
+                # JSX strings have no backslash escapes, so only the quote is encoded.
+                quoted = val.replace('"', "&quot;")
+                attrs.append(f'{key}="{quoted}"')
         inner = (" " + " ".join(attrs)) if attrs else ""
         if name in VOID_TAGS:
             return f"<{name}{inner} />"

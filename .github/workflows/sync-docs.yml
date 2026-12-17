@@ -81,14 +81,26 @@ jobs:
     concurrency:
       group: recipes-sync
       cancel-in-progress: false
-    env:
-      SOURCE_SHA: ${{ github.sha }}
     steps:
+      # The current tip of main, so a slow run never replaces a newer sync with older pages.
       - uses: actions/checkout@v4
         with:
+          ref: main
           path: recipes
           fetch-depth: 0
           persist-credentials: false
+
+      # The tested-with results belong to github.sha. Use them only if that is still the tip.
+      - name: Pick the commit to sync
+        id: source
+        run: |
+          sha=$(git -C recipes rev-parse HEAD)
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          if [ "$sha" = "$GITHUB_SHA" ]; then
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main moved from $GITHUB_SHA to $sha during the run. Syncing $sha without new tested-with results."
+          fi
 
       # weaviate/docs is public, so the checkout needs no token.
       - uses: actions/checkout@v4
@@ -103,6 +115,7 @@ jobs:
 
       # Only passing notebooks upload a result. The others keep their previous banner.
       - name: Download tested-with results
+        if: steps.source.outputs.tested == 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: result-*
@@ -165,7 +178,7 @@ jobs:
           branch: recipes-sync
           title: "Sync recipes from weaviate/recipes"
           body-path: pr-body.md
-          commit-message: "Sync recipes from weaviate/recipes@${{ github.sha }}"
+          commit-message: "Sync recipes from weaviate/recipes@${{ env.SOURCE_SHA }}"
           add-paths: |
             docs/weaviate/recipes
             docs/query-agent/recipes

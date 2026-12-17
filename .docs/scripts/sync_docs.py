@@ -126,9 +126,12 @@ def update_redirects(path: Path, live: dict, removed: dict, root: Path) -> None:
         if r["from"] in live:
             continue  # the page exists again
         nb = r.get("notebook")
-        if nb and r.get("to") not in live:
+        # The notebook's page first. A live `to` is kept for a renamed notebook file.
+        if nb in page_of:
+            r["to"] = page_of[nb]
+        elif nb and r.get("to") not in live:
             ref = "main" if (root / nb).is_file() else r["sha"]
-            r["to"] = page_of.get(nb) or github_url(nb, ref)
+            r["to"] = github_url(nb, ref)
         out.append(r)
     if out or path.is_file():
         write_json(path, out)

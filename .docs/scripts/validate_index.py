@@ -102,6 +102,9 @@ def validate(index: dict, root: Path) -> list[str]:
                 )
 
         if docs == "page":
+            # Page markers, GitHub and Colab URLs and the docs redirects break on whitespace.
+            if isinstance(nb, str) and re.search(r"\s", nb):
+                err("`notebook` path contains whitespace. Rename the file so its path has none")
             for field in ri.PAGE_REQUIRED:
                 if field not in e:
                     err(f"`{field}` is required when docs = \"page\"")

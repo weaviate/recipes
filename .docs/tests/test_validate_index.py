@@ -1,4 +1,4 @@
-from conftest import page_entry
+from conftest import page_entry, write_nb
 
 from validate_index import validate
 
@@ -77,3 +77,10 @@ def test_slug_rules(repo):
         assert any(f"`slug` {slug!r}" in x and msg in x for x in errors), (slug, errors)
     for slug in ("weaviate_embeddings_service", "rag-2", "0x"):
         assert validate({"recipe": [page_entry(slug=slug)]}, repo) == []
+
+
+def test_page_notebook_path_without_whitespace(repo):
+    write_nb(repo / "feat" / "my recipe.ipynb", [])
+    page = page_entry(notebook="feat/my recipe.ipynb")
+    assert any("contains whitespace" in x for x in validate({"recipe": [page]}, repo))
+    assert validate({"recipe": [link_ready("feat/my recipe.ipynb")]}, repo) == []

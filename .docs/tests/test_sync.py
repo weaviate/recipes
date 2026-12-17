@@ -116,6 +116,23 @@ def test_rename_twice_then_remove(git_repo, docs):
     assert {r["to"] for r in rules} == {f"{GITHUB}/main/feat/one.ipynb"}
 
 
+def test_redirect_follows_its_notebook_when_another_takes_the_page(git_repo, docs):
+    sync(docs, index(page_entry()), {}, git_repo)
+    sync(docs, index(page_entry(slug="two")), {}, git_repo)
+    sync(docs, index(page_entry(slug="three"), page_entry(notebook="feat/two.ipynb", slug="two", title="Two")),
+         {}, git_repo)
+    rules = read_json(docs, "recipes-redirects.json")
+    assert [(r["from"], r["to"]) for r in rules] == [("/weaviate/recipes/one", "/weaviate/recipes/three")]
+
+
+def test_redirect_keeps_its_page_when_the_notebook_file_is_renamed(git_repo, docs):
+    sync(docs, index(page_entry()), {}, git_repo)
+    sync(docs, index(page_entry(slug="one-b")), {}, git_repo)
+    sync(docs, index(page_entry(notebook="feat/two.ipynb", slug="one-b")), {}, git_repo)
+    rules = read_json(docs, "recipes-redirects.json")
+    assert [(r["from"], r["to"]) for r in rules] == [("/weaviate/recipes/one", "/weaviate/recipes/one-b")]
+
+
 def test_deleted_notebook_redirects_to_its_pinned_commit(git_repo, docs):
     sync(docs, index(page_entry(), two()), {}, git_repo)
     sync(docs, index(page_entry(slug="one-b"), two()), {}, git_repo)

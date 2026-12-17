@@ -184,3 +184,12 @@ def test_default_sha_is_the_notebooks_last_commit(git_repo):
     page = convert_notebook(page_entry(), git_repo)
     assert f"weaviate/recipes@{first} feat/one.ipynb" in page.mdx
 
+
+def test_attribute_values_are_jsx_strings(repo):
+    page = render(repo, [md(
+        "<a title='Say \"hello\"' href=\"https://weaviate.io\">hi</a>\n\n"
+        "<div title=\"C:\\path\\to\">x</div>"
+    )])
+    body = page.mdx.split("<RecipeHeader", 1)[1]
+    assert '<a title="Say &quot;hello&quot;" href="https://weaviate.io">hi</a>' in body
+    assert '<div title="C:\\path\\to">x</div>' in body
