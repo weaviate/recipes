@@ -3,10 +3,10 @@
 #   make validate                 check .docs/index.toml
 #   make lint                     lint every notebook (report only)
 #   make lint-changed             lint notebooks affected since BASE (strict, like CI)
-#   make preview NB=path.ipynb    render one notebook as a docs page and compile it
+#   make preview                  render every docs page into .docs/.preview and compile it
 #   make test                     run the tooling tests
 #
-# PYTHON defaults to python3 (3.11 or newer). `make preview` writes to .docs/.preview.
+# PYTHON defaults to python3 (3.11 or newer).
 
 PYTHON ?= python3
 BASE ?= origin/main
@@ -29,10 +29,9 @@ node-deps: .docs/node_modules/.package-lock.json
 	npm ci --prefix .docs --no-audit --no-fund
 
 preview: node-deps
-	@test -n "$(NB)" || { echo "usage: make preview NB=path/to/notebook.ipynb" >&2; exit 1; }
-	$(PYTHON) $(SCRIPTS)/lint_notebooks.py "$(NB)" --report-only
 	@[ ! -d .docs/.preview ] || find .docs/.preview -delete
-	$(PYTHON) $(SCRIPTS)/generate_markdown.py --out .docs/.preview --notebook "$(NB)"
+	mkdir -p .docs/.preview
+	$(PYTHON) $(SCRIPTS)/sync_docs.py --docs-dir .docs/.preview
 	node $(SCRIPTS)/check_mdx.mjs .docs/.preview/docs
 
 test:

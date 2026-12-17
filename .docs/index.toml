@@ -15,7 +15,6 @@ tags = ["Hybrid search", "Transformers", "Local models"]
 # manual: it needs the text2vec-transformers model container, which CI does not start.
 verify = "manual"
 keys = []
-owner = "dudanogueira"
 
 [[recipe]]
 notebook = "weaviate-features/filter-strategies/filter-strategies.ipynb"
@@ -28,7 +27,6 @@ group = "search"
 tags = ["Filtering", "ACORN", "Vector search"]
 verify = "ci"
 keys = []
-owner = "dudanogueira"
 
 [[recipe]]
 notebook = "weaviate-features/multi-vector/multi-vector-colipali-rag.ipynb"
@@ -41,7 +39,6 @@ group = "search"
 tags = ["Multi-vector", "ColPali", "RAG"]
 verify = "manual"
 keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
-owner = "dudanogueira"
 
 [[recipe]]
 notebook = "weaviate-features/model-providers/weaviate/weaviate_embeddings_service.ipynb"
@@ -55,7 +52,6 @@ tags = ["Weaviate Embeddings", "Weaviate Cloud", "Hybrid search"]
 # manual until the phase-4 rewrite: it passes the CI lint, but needs a Weaviate Cloud cluster and has no CI run yet.
 verify = "manual"
 keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
-owner = "dudanogueira"
 
 # --- Docs pages: RAG and generative ---
 
@@ -70,7 +66,6 @@ group = "rag"
 tags = ["RAG", "Anthropic", "Citations"]
 verify = "manual"
 keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
-owner = "dudanogueira"
 
 # --- Docs pages: Agents ---
 
@@ -85,7 +80,6 @@ group = "agents"
 tags = ["Query Agent", "Weaviate Cloud"]
 verify = "manual"
 keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
-owner = "dudanogueira"
 
 # --- Docs pages: Ingest and integrate ---
 
@@ -100,7 +94,6 @@ group = "ingest"
 tags = ["Batch import", "Ingestion"]
 verify = "ci"
 keys = []
-owner = "dudanogueira"
 
 # --- Docs pages: Operate ---
 
@@ -116,7 +109,6 @@ tags = ["Named vectors", "Migration", "Ollama"]
 # manual: it needs Ollama on the host with all-minilm and nomic-embed-text, which CI does not provide.
 verify = "manual"
 keys = []
-owner = "dudanogueira"
 
 [[recipe]]
 notebook = "weaviate-features/quantization/rotational-quantization-rq4.ipynb"
@@ -129,7 +121,6 @@ group = "operate"
 tags = ["Quantization", "RQ", "Compression"]
 verify = "ci"
 keys = []
-owner = "dudanogueira"
 
 [[recipe]]
 notebook = "weaviate-features/rbac/simple-rbac.ipynb"
@@ -142,7 +133,6 @@ group = "operate"
 tags = ["RBAC", "Security"]
 verify = "ci"
 keys = []
-owner = "dudanogueira"
 
 [[recipe]]
 notebook = "weaviate-features/multi-tenancy/multi-tenancy-automatic-tenant-creation.ipynb"
@@ -155,7 +145,6 @@ group = "operate"
 tags = ["Multi-tenancy"]
 verify = "ci"
 keys = []
-owner = "dudanogueira"
 
 [[recipe]]
 notebook = "weaviate-features/ttl/time-to-live.ipynb"
@@ -168,7 +157,6 @@ group = "operate"
 tags = ["Time-to-live", "Data lifecycle"]
 verify = "ci"
 keys = []
-owner = "dudanogueira"
 
 # --- Ready to link from the docs later (renders nothing yet) ---
 

@@ -184,13 +184,3 @@ def test_default_sha_is_the_notebooks_last_commit(git_repo):
     page = convert_notebook(page_entry(), git_repo)
     assert f"weaviate/recipes@{first} feat/one.ipynb" in page.mdx
 
-
-def test_preview_slug_is_a_valid_slug():
-    from generate_markdown import preview_slug
-    from recipes_index import slug_problem
-
-    for nb, slug in (("a/RetrievalAugmentedGeneration_Weaviate (1).ipynb", "retrievalaugmentedgeneration_weaviate-1"),
-                     ("a/rag_deepseek_r1:1.5b.ipynb", "rag_deepseek_r1-1-5b"),
-                     ("a/index.ipynb", "preview-index")):
-        assert preview_slug(nb) == slug
-        assert slug_problem(slug) is None

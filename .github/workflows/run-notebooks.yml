@@ -1,9 +1,8 @@
 # Runs the notebooks of a ci_plan.py plan, one job each. Called by recipes-ci.yml and
-# recipes-weekly.yml with `secrets: inherit`.
+# sync-docs.yml with `secrets: inherit`.
 #
 # A notebook only receives the keys its index.toml entry lists in `keys`. A passing run
-# uploads result-<artifact> (its tested-with result). The executed notebook is uploaded as
-# executed-<artifact> once the redact step has cleaned it.
+# uploads result-<artifact> (its tested-with result).
 
 name: Run recipe notebooks
 
@@ -50,7 +49,6 @@ jobs:
           python-version: "3.12"
 
       - name: Start Weaviate
-        if: matrix.item.connection == 'local'
         run: |
           docker compose -f "$COMPOSE" up -d
           for _ in $(seq 1 60); do
@@ -67,28 +65,12 @@ jobs:
         timeout-minutes: 35
         run: python .docs/scripts/run_notebook.py "$NOTEBOOK" --out "run/$ARTIFACT"
 
-      # Runs even when the notebook run was cut short: redact the secret values, scan, and drop
-      # the executed notebook if anything is still found.
-      - name: Redact executed notebook
-        id: redact
-        if: always()
-        run: python .docs/scripts/run_notebook.py --redact "run/$ARTIFACT"
-
       - name: Upload result
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: result-${{ matrix.item.artifact }}
           path: run/${{ matrix.item.artifact }}/result.json
 
-      - name: Upload executed notebook
-        if: always() && steps.redact.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: executed-${{ matrix.item.artifact }}
-          path: run/${{ matrix.item.artifact }}/executed.ipynb
-          if-no-files-found: ignore
-
       - name: Stop Weaviate
-        if: always() && matrix.item.connection == 'local'
+        if: always()
         run: docker compose -f "$COMPOSE" down -v

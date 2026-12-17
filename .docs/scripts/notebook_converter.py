@@ -57,6 +57,7 @@ COLAB_ANCHOR_PREFIX = "#scrollTo="
 # A backslash escape (backslash + ASCII punctuation), or a character MDX treats specially.
 ESCAPE_RE = re.compile(r"\\[!-/:-@\[-`{-~]|[{}<$]")
 ESM_LINE_RE = re.compile(r"(?m)^([ \t]*)([ie])(mport\s|xport\s)")
+FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 COLAB_BADGE_RES = (
     re.compile(r"\[!\[[^\]]*\]\([^)]*\)\]\(\s*https?://colab\.research\.google\.com[^)]*\)"),
@@ -362,7 +363,7 @@ class Renderer:
         for pat in COLAB_BADGE_RES:
             source = pat.sub("", source)
         lines = source.split("\n")
-        flags, fence_open = ri.fenced_lines(lines)
+        flags, fence_open = fenced_lines(lines)
         out: list[str] = []
         prose: list[str] = []
 
@@ -479,6 +480,26 @@ class Renderer:
         return "\n\n".join(blocks).strip() + "\n"
 
 
+def fenced_lines(lines: list[str]) -> tuple[list[bool], str | None]:
+    """For each markdown line, whether it is in a code fence (delimiters included).
+
+    Also returns the fence still open after the last line, or None.
+    """
+    flags: list[bool] = []
+    open_fence: str | None = None
+    for line in lines:
+        s = line.strip()
+        if open_fence is None:
+            m = FENCE_RE.match(s)
+            open_fence = m.group(1) if m else None
+            flags.append(bool(m))
+        else:
+            flags.append(True)
+            if len(s) >= len(open_fence) and set(s) == {open_fence[0]}:
+                open_fence = None
+    return flags, open_fence
+
+
 def inside(root: Path, path: Path) -> bool:
     try:
         path.resolve().relative_to(root.resolve())
@@ -489,7 +510,7 @@ def inside(root: Path, path: Path) -> bool:
 
 def remove_first_h1(source: str) -> tuple[str, bool]:
     lines = source.split("\n")
-    for i, (line, fenced) in enumerate(zip(lines, ri.fenced_lines(lines)[0])):
+    for i, (line, fenced) in enumerate(zip(lines, fenced_lines(lines)[0])):
         if not fenced and re.match(r"^\s{0,3}#\s+\S", line):
             del lines[i]
             return "\n".join(lines), True

@@ -10,8 +10,6 @@ Checks:
            than 5 generative call sites, or a `.generate.` query with `single_prompt` whose
            `limit` is above 5 or not a literal (one generative call per result) is an error.
   pin      docs = "page" notebooks: `pip install weaviate-client` without a version bound (warning).
-  markdown a markdown cell with 2 or more lines of Python outside a code fence, which renders
-           as prose (warning).
 
 With no notebook arguments every notebook in the repo is linted, listed in the index or not.
 --changed-from lints the notebooks whose .ipynb changed since REF or whose index entry is new or
@@ -22,7 +20,6 @@ code is 1 when any error is found, unless --report-only.
 from __future__ import annotations
 
 import argparse
-import ast
 import io
 import json
 import re
@@ -76,9 +73,6 @@ MAX_GENERATIVE = 5
 # A `.generate.<query>(` call. fetch_object_by_id returns one object, so it has no fan-out.
 GENERATE_QUERY_RE = re.compile(r"\.generate\.(?P<method>near_text|near_vector|near_object|near_image|near_media|hybrid|bm25|fetch_objects)\(")
 LIMIT_RE = re.compile(r"\blimit\s*=\s*(?P<val>[^,)\s]+)")
-# Statements that do not read as prose. A method call (`a.b(...)`) and an annotated assignment
-# with a value also count. A bare annotation (`Note: important`) is prose.
-CODE_STATEMENTS = (ast.Assign, ast.AugAssign, ast.Import, ast.ImportFrom)
 PIP_CLIENT_RE = re.compile(r"pip install[^\n]*?\bweaviate-client(?:\[[^\]]*\])?(?P<spec>[<>=!~][^\s\"']*)?")
 
 
@@ -130,26 +124,6 @@ def strip_comments(code: str) -> str:
             (row, col), (_, end) = tok.start, tok.end
             lines[row - 1] = lines[row - 1][:col] + lines[row - 1][end:]
     return "".join(lines)
-
-
-def python_lines_outside_fences(markdown: str) -> list[str]:
-    """Lines of a markdown cell, outside code fences, that parse as a Python statement."""
-    hits: list[str] = []
-    lines = markdown.split("\n")
-    for line, fenced in zip(lines, ri.fenced_lines(lines)[0]):
-        s = line.strip()
-        if fenced or not s or s.startswith(("#", "|", ">", "-", "*", "!", "[", "<")):
-            continue
-        try:
-            body = ast.parse(s).body
-        except SyntaxError:
-            continue
-        if len(body) == 1 and (isinstance(body[0], CODE_STATEMENTS) or (
-                isinstance(body[0], ast.AnnAssign) and body[0].value is not None) or (
-                isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Call)
-                and isinstance(body[0].value.func, ast.Attribute))):
-            hits.append(s)
-    return hits
 
 
 def call_args(code: str, open_paren: int) -> str:
@@ -208,11 +182,6 @@ def lint(path: str, entry: dict | None, root: Path) -> Result:
     generative = 0
     for i, cell in enumerate(nb.get("cells", [])):
         src = ri.cell_source(cell)
-        if cell.get("cell_type") == "markdown":
-            stray = python_lines_outside_fences(src)
-            if len(stray) >= 2:
-                res.findings.append(Finding("warning", "markdown", f"{len(stray)} lines of Python outside a code fence "
-                                            f"(`{stray[0][:40]}`): make it a code cell or fence it", i))
         if cell.get("cell_type") == "code":
             code = strip_comments(src)
             for name, pat in BANNED:

@@ -1,9 +1,14 @@
 # Regenerates the docs = "page" recipes in weaviate/docs and opens or updates ONE pull request
 # on the branch `recipes-sync`. A docs maintainer merges it by hand: there is no auto-merge.
+# Every Monday (or on a manual run) it first runs every verify = "ci" page. Passing runs stamp the
+# "tested with" banner (Weaviate version, client version, date), and failed runs turn the workflow red.
 #
 # Secrets:
-#   RECIPES_SYNC_APP_ID, RECIPES_SYNC_PRIVATE_KEY  GitHub App installed on weaviate/docs with
-#                                                  contents: write and pull-requests: write
+#   ANTHROPIC_API_KEY, OPENAI_API_KEY, COHERE_API_KEY, JINAAI_API_KEY  provider keys for generative calls
+#   WEAVIATE_URL, WEAVIATE_API_KEY                                    Weaviate Cloud, for Weaviate Embeddings
+#   RECIPES_SYNC_APP_ID, RECIPES_SYNC_PRIVATE_KEY                     GitHub App installed on weaviate/docs with
+#                                                                     contents: write and pull-requests: write
+# A notebook only receives the keys its index.toml entry lists in `keys`.
 
 name: Sync recipes to docs
 
@@ -20,30 +25,53 @@ on:
       - "**/*.gif"
       - "**/*.svg"
       - "**/*.webp"
+  schedule:
+    - cron: "0 5 * * 1"  # Mondays 05:00 UTC
   workflow_dispatch:
-  workflow_call:
-    inputs:
-      tested-artifact:
-        description: Name of an artifact in this run holding tested.json
-        type: string
-        default: ""
 
 permissions:
   contents: read
-
-concurrency:
-  group: recipes-sync
-  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  sync:
-    # Forks have no app credentials and must never open docs PRs.
-    if: github.repository == 'weaviate/recipes'
+  plan:
+    # Forks have no secrets and must never open docs PRs.
+    if: github.event_name != 'push' && github.repository == 'weaviate/recipes'
     runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: plan
+        run: |
+          plan=$(python .docs/scripts/ci_plan.py --all-pages)
+          echo "plan: $plan"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    if: needs.plan.outputs.plan != '[]'
+    uses: ./.github/workflows/run-notebooks.yml
+    with:
+      plan: ${{ needs.plan.outputs.plan }}
+    secrets: inherit
+
+  sync:
+    needs: [plan, run]
+    # On push, plan and run are skipped. Otherwise sync after run, even when notebooks failed.
+    if: >-
+      !cancelled() && github.repository == 'weaviate/recipes'
+      && (github.event_name == 'push' || needs.plan.result == 'success')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: recipes-sync
+      cancel-in-progress: false
     env:
       SOURCE_SHA: ${{ github.sha }}
     steps:
@@ -72,12 +100,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Only passing notebooks upload a result. The others keep their previous banner.
       - name: Download tested-with results
-        if: inputs.tested-artifact != ''
         uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.tested-artifact }}
-          path: tested
+          pattern: result-*
+          path: results
 
       # The open sync PR may hold tested-with results that are not merged into the docs yet.
       # Start from its recipes.json so the sync keeps them.
@@ -87,10 +115,17 @@ jobs:
             git -C docs show origin/recipes-sync:src/data/recipes.json > docs/src/data/recipes.json
           fi
 
+      # One artifact downloads into results/ itself, several into results/<name>/.
       - name: Sync pages
         run: |
+          shopt -s nullglob globstar
+          results=(results/**/result.json)
           args=(--docs-dir docs)
-          if [ -f tested/tested.json ]; then args+=(--tested-json tested/tested.json); fi
+          if [ ${#results[@]} -gt 0 ]; then
+            jq -s add "${results[@]}" > tested.json
+            cat tested.json
+            args+=(--tested-json tested.json)
+          fi
           python recipes/.docs/scripts/sync_docs.py "${args[@]}"
 
       - name: Write PR body

@@ -14,12 +14,12 @@ Before you start: the tooling needs Python 3.11 or newer, Node.js 22 and `make`.
 4. Check it locally:
 
    ```bash
-   make validate                                  # the index entries
-   make lint                                      # the lint report for every notebook
-   make preview NB=weaviate-features/x/x.ipynb    # render the docs page and compile it
+   make validate    # the index entries
+   make lint        # the lint report for every notebook
+   make preview     # render every docs page and compile it
    ```
 
-   `make preview` writes the page to `.docs/.preview/` and compiles it with the same MDX toolchain as the docs.
+   `make preview` writes every docs page to `.docs/.preview/` and compiles it with the same MDX toolchain as the docs. A notebook needs a `docs = "page"` entry in the index before it can be previewed.
 5. Open the PR. CI validates the index, lints the notebooks you changed or promoted, renders every docs page, compiles it, and runs your notebook if it has `verify = "ci"`. The rendered pages are attached to the run as the `recipe-pages` artifact.
 
 After the merge, a workflow opens or updates one pull request in `weaviate/docs` on the branch `recipes-sync`. A docs maintainer merges it by hand.
@@ -52,6 +52,8 @@ A recipe with `verify = "ci"` runs in CI on every PR that changes its notebook f
 
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `COHERE_API_KEY`, `JINAAI_API_KEY`, `WEAVIATE_URL`, `WEAVIATE_API_KEY`
 
+A `ci` recipe reads its keys under these names. CI sets no other names, such as `WCD_URL` or `CO_API_KEY`.
+
 To run in CI, a recipe must also stay inside this budget. (CI)
 
 - No third-party embedding calls. Get vectors from a local model module (for example `text2vec-transformers` or `text2vec-ollama`), from a precomputed-vector dataset, or from Weaviate Embeddings (`text2vec-weaviate` on Weaviate Cloud), which is allowed.
@@ -59,7 +61,7 @@ To run in CI, a recipe must also stay inside this budget. (CI)
 
 Recipes that need other keys, call a third-party embedding provider or make more than 5 generative calls use `verify = "manual"`. They are checked by hand against each Weaviate release.
 
-CI runs local recipes against Weaviate 1.41.3 with the shared compose files in `weaviate-features/_docker/`, or with the compose file in the recipe's own folder if it has one.
+Before it runs a `ci` recipe, CI starts Weaviate 1.41.3 with the compose file in the recipe's own folder, or with the shared `weaviate-features/_docker/docker-compose-apis.yml` if the folder has none.
 
 ## Metadata: `.docs/index.toml`
 
@@ -77,7 +79,6 @@ The index lists only the recipes the docs use. A notebook without an entry is no
 | `tags` | no | List of strings |
 | `verify` | no | `ci` (pages only) or `manual` (the default) |
 | `keys` | no | Environment variables the notebook reads. For `ci`, only the CI keys above |
-| `owner` | no | GitHub handle of the maintainer, without `@` |
 
 The `docs` value decides what the docs show:
 
@@ -97,5 +98,5 @@ To put a recipe in the docs, add an entry with `docs = "page"` and the page fiel
 
 ## Review
 
-- A merge needs green CI and one approval from a CODEOWNER.
+- A maintainer reviews the PR and merges it once CI is green.
 - Weaviate staff review community recipes within two weeks, or close them with a reason.

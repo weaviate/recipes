@@ -59,7 +59,6 @@ def page_entry(notebook="feat/one.ipynb", slug="one", **kw):
         "tags": ["Search"],
         "verify": "ci",
         "keys": [],
-        "owner": "dudanogueira",
     }
     e.update(kw)
     return e

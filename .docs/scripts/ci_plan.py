@@ -10,11 +10,10 @@ Usage:
 "Affected" is the same as for the strict lint: the .ipynb changed, or its index entry is new or
 changed its `docs` or `verify` value.
 
-Each item: {notebook, artifact, keys, connection, compose}
+Each item: {notebook, artifact, keys, compose}
   artifact: "<section>-<slug>", unique per page, names the run's folder and artifacts.
-  connection: "local" (start `compose` first), "embedded" or "cloud" (no Docker needed).
   compose: the notebook's own compose file if its folder has one, else the shared
-  weaviate-features/_docker/docker-compose-apis.yml (Weaviate 1.41.3).
+  weaviate-features/_docker/docker-compose-apis.yml (Weaviate 1.41.3). CI always starts it.
 """
 
 from __future__ import annotations
@@ -30,17 +29,6 @@ DEFAULT_COMPOSE = "weaviate-features/_docker/docker-compose-apis.yml"
 COMPOSE_NAMES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
 
 
-def connection(nb: dict) -> str:
-    code = "\n".join(src for _, src in ri.code_sources(nb))
-    if "connect_to_local" in code or "connect_to_custom" in code:
-        return "local"
-    if "connect_to_embedded" in code:
-        return "embedded"
-    if "connect_to_weaviate_cloud" in code:
-        return "cloud"
-    return "local"
-
-
 def compose_for(notebook: str, root: Path) -> str:
     folder = (root / notebook).parent
     for name in COMPOSE_NAMES:
@@ -50,19 +38,15 @@ def compose_for(notebook: str, root: Path) -> str:
 
 
 def plan(entries: list[dict], root: Path) -> list[dict]:
-    items = []
-    for e in sorted(entries, key=lambda e: e["notebook"]):
-        conn = connection(ri.read_notebook(root / e["notebook"]))
-        items.append(
-            {
-                "notebook": e["notebook"],
-                "artifact": f"{e['section']}-{e['slug']}",
-                "keys": list(e["keys"]),
-                "connection": conn,
-                "compose": compose_for(e["notebook"], root) if conn == "local" else "",
-            }
-        )
-    return items
+    return [
+        {
+            "notebook": e["notebook"],
+            "artifact": f"{e['section']}-{e['slug']}",
+            "keys": list(e["keys"]),
+            "compose": compose_for(e["notebook"], root),
+        }
+        for e in sorted(entries, key=lambda e: e["notebook"])
+    ]
 
 
 def skip_keyed(items: list[dict]) -> tuple[list[dict], list[str]]:

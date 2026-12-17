@@ -161,18 +161,3 @@ def test_env_var_names_and_placeholders_stay_exempt():
     # A mixed-case random value is not an env var name.
     assert find_secrets('api_key = "' + "AbCdEfGhIjKlMnOp" + 'QrStUv123456"')
 
-
-def test_python_in_a_markdown_cell_is_a_warning(repo):
-    from conftest import md
-
-    entry = None
-    stray = md('import weaviate\nclient = weaviate.connect_to_local()\nclient.collections.delete("x")')
-    assert levels(findings(repo, [stray], entry), "markdown") == ["warning"]
-    fenced = md('Run this:\n\n```python\nimport weaviate\nclient = weaviate.connect_to_local()\n```')
-    prose = md("This is a sentence.\nprint it, then run it.\n- a = 1\n# Title")
-    # `Label: text` parses as a bare annotation, which is prose.
-    labels = md("Note: important\nTip: Weaviate")
-    assert levels(findings(repo, [fenced, prose, labels], entry), "markdown") == []
-    # An annotated assignment with a value is code.
-    annotated = md("limit: int = 5\nname: str = 'x'")
-    assert levels(findings(repo, [annotated], entry), "markdown") == ["warning"]

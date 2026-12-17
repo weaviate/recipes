@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import posixpath
-import re
 import subprocess
 import sys
 import tomllib
@@ -29,21 +28,8 @@ DOCS_VALUES = ("page", "link-ready")
 SECTIONS = ("weaviate", "query-agent")
 GROUPS = ("search", "rag", "agents", "ingest", "operate", "evaluate")
 VERIFY_VALUES = ("ci", "manual")
-FIELDS = ("notebook", "title", "description", "docs", "section", "slug", "group", "tags", "verify", "keys", "owner")
+FIELDS = ("notebook", "title", "description", "docs", "section", "slug", "group", "tags", "verify", "keys")
 PAGE_REQUIRED = ("description", "section", "slug", "group")
-# Slugs are URL path segments. `index` would collide with the section landing page.
-SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-RESERVED_SLUGS = ("index",)
-
-
-def slug_problem(slug: str) -> str | None:
-    """Why a slug is not allowed, or None when it is fine."""
-    if not SLUG_RE.match(slug):
-        return "may only use lowercase letters, digits, '_' and '-', and must start with a letter or digit"
-    if slug in RESERVED_SLUGS:
-        return "is reserved for the section landing page"
-    return None
-
 
 # Secrets the CI workflows can pass to a notebook. A ci notebook may only declare these.
 CI_KEYS = (
@@ -54,25 +40,6 @@ CI_KEYS = (
     "WEAVIATE_URL",
     "WEAVIATE_API_KEY",
 )
-
-# Older notebooks read the Weaviate Cloud credentials under other names.
-# The index records the canonical name and CI exports the aliases with the same value.
-KEY_ALIASES = {
-    "WCD_URL": "WEAVIATE_URL",
-    "WCD_CLUSTER_URL": "WEAVIATE_URL",
-    "WCS_URL": "WEAVIATE_URL",
-    "WCS_CLUSTER_URL": "WEAVIATE_URL",
-    "WEAVIATE_CLUSTER_URL": "WEAVIATE_URL",
-    "WEAVIATE_REST_ENDPOINT": "WEAVIATE_URL",
-    "WCD_API_KEY": "WEAVIATE_API_KEY",
-    "WCD_CLUSTER_KEY": "WEAVIATE_API_KEY",
-    "WCD_AUTH_KEY": "WEAVIATE_API_KEY",
-    "WCS_API_KEY": "WEAVIATE_API_KEY",
-    "WEAVIATE_ADMIN_KEY": "WEAVIATE_API_KEY",
-    "WEAVIATE_KEY": "WEAVIATE_API_KEY",
-    "JINA_API_KEY": "JINAAI_API_KEY",
-    "CO_API_KEY": "COHERE_API_KEY",
-}
 
 # Sidebar each section's generated pages display (the sidebar that holds the section's landing).
 DISPLAYED_SIDEBAR = {
@@ -171,33 +138,6 @@ def read_notebook(path: Path) -> dict:
 def cell_source(cell: dict) -> str:
     src = cell.get("source", "")
     return "".join(src) if isinstance(src, list) else src
-
-
-def code_sources(nb: dict) -> list[tuple[int, str]]:
-    return [(i, cell_source(c)) for i, c in enumerate(nb.get("cells", [])) if c.get("cell_type") == "code"]
-
-
-FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
-
-
-def fenced_lines(lines: list[str]) -> tuple[list[bool], str | None]:
-    """For each markdown line, whether it is in a code fence (delimiters included).
-
-    Also returns the fence still open after the last line, or None.
-    """
-    flags: list[bool] = []
-    open_fence: str | None = None
-    for line in lines:
-        s = line.strip()
-        if open_fence is None:
-            m = FENCE_RE.match(s)
-            open_fence = m.group(1) if m else None
-            flags.append(bool(m))
-        else:
-            flags.append(True)
-            if len(s) >= len(open_fence) and set(s) == {open_fence[0]}:
-                open_fence = None
-    return flags, open_fence
 
 
 def die(msg: str, code: int = 1) -> None:

@@ -15,7 +15,18 @@ from pathlib import Path
 import recipes_index as ri
 
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
-OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
+# Slugs are URL path segments. `index` would collide with the section landing page.
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+RESERVED_SLUGS = ("index",)
+
+
+def slug_problem(slug: str) -> str | None:
+    """Why a slug is not allowed, or None when it is fine."""
+    if not SLUG_RE.match(slug):
+        return "may only use lowercase letters, digits, '_' and '-', and must start with a letter or digit"
+    if slug in RESERVED_SLUGS:
+        return "is reserved for the section landing page"
+    return None
 
 
 def validate(index: dict, root: Path) -> list[str]:
@@ -52,7 +63,7 @@ def validate(index: dict, root: Path) -> list[str]:
                 err(f"duplicate entry for this notebook (first at entry {seen_notebooks[nb]})")
             seen_notebooks.setdefault(nb, n)
 
-        for field in ("title", "description", "section", "slug", "group", "owner"):
+        for field in ("title", "description", "section", "slug", "group"):
             if field in e and (not isinstance(e[field], str) or not e[field].strip()):
                 err(f"`{field}` must be a non-empty string")
         if not isinstance(e.get("title"), str) or not e.get("title", "").strip():
@@ -71,11 +82,9 @@ def validate(index: dict, root: Path) -> list[str]:
         if "group" in e and e["group"] not in ri.GROUPS:
             err(f"`group` is {e['group']!r}, expected one of {', '.join(ri.GROUPS)}")
         if "slug" in e and isinstance(e["slug"], str) and e["slug"].strip():
-            problem = ri.slug_problem(e["slug"])
+            problem = slug_problem(e["slug"])
             if problem:
                 err(f"`slug` {e['slug']!r} {problem}")
-        if "owner" in e and isinstance(e["owner"], str) and not OWNER_RE.match(e["owner"]):
-            err(f"`owner` {e['owner']!r} must be a GitHub handle without '@'")
 
         for field in ("tags", "keys"):
             if field in e and (not isinstance(e[field], list) or not all(isinstance(x, str) and x for x in e[field])):
