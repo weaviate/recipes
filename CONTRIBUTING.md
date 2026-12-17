@@ -35,6 +35,7 @@ After the merge, a workflow opens or updates one pull request in `weaviate/docs`
 
 - Use the standard connection cell from the template: local Docker or Weaviate Cloud, chosen by environment variables. Use Embedded Weaviate only when the recipe is about Embedded.
 - Read every key from environment variables or Colab secrets. No key, URL with a token or account ID in code or in outputs. (CI)
+- Write a placeholder as `<your-api-key>` or as the env var name (`OPENAI_API_KEY`). A provider-shaped placeholder such as `sk-xxxx...` fails the secret check. (CI)
 - Use current APIs only. These are banned: `weaviate.Client(`, `connect_to_wcs`, `Configure.Vectorizer`, the v3 query builders (`client.query.get`, `.with_near_text` and friends) and retired model names such as `gpt-3.5`, `text-davinci`, `claude-2` and `claude-3-`. (CI)
 - Pin dependencies in the install cell with a lower and an upper bound, for example `weaviate-client>=4.18,<5`. (CI)
 - Make it re-runnable: delete the collection if it exists before you create it.

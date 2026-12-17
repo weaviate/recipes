@@ -12,6 +12,7 @@ taken from its file name, so you can check a recipe before you promote it.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -19,11 +20,17 @@ import recipes_index as ri
 from notebook_converter import ConvertedPage, convert_notebook
 
 
+def preview_slug(notebook: str) -> str:
+    """A valid page slug from a notebook file name, e.g. "RAG (1).ipynb" -> "rag-1"."""
+    slug = re.sub(r"[^a-z0-9_-]+", "-", Path(notebook).stem.lower()).strip("-_")
+    return slug if slug and slug not in ri.RESERVED_SLUGS else f"preview-{slug or 'notebook'}"
+
+
 def preview_entry(entry: dict) -> dict:
     """Fill the page-only fields so any index entry can be previewed."""
     e = dict(entry)
     e.setdefault("section", "weaviate")
-    e.setdefault("slug", Path(e["notebook"]).stem)
+    e.setdefault("slug", preview_slug(e["notebook"]))
     e.setdefault("group", "search")
     e.setdefault("description", "Preview of a recipe that is not a docs page yet.")
     return e

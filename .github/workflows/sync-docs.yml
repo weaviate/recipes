@@ -16,6 +16,13 @@ on:
     paths:
       - "**/*.ipynb"
       - ".docs/**"
+      # Figures the pages copy into the docs.
+      - "**/*.png"
+      - "**/*.jpg"
+      - "**/*.jpeg"
+      - "**/*.gif"
+      - "**/*.svg"
+      - "**/*.webp"
   workflow_dispatch:
     inputs:
       adopt:

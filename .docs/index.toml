@@ -52,7 +52,7 @@ section = "weaviate"
 slug = "weaviate_embeddings_service"
 group = "search"
 tags = ["Weaviate Embeddings", "Weaviate Cloud", "Hybrid search"]
-# manual until the phase-4 rewrite: the notebook fails the CI lint today.
+# manual until the phase-4 rewrite: it passes the CI lint, but needs a Weaviate Cloud cluster and has no CI run yet.
 verify = "manual"
 keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
 owner = "dudanogueira"
@@ -113,7 +113,8 @@ section = "weaviate"
 slug = "swap-embedding-model-named-vectors"
 group = "operate"
 tags = ["Named vectors", "Migration", "Ollama"]
-verify = "ci"
+# manual: it needs Ollama on the host with all-minilm and nomic-embed-text, which CI does not provide.
+verify = "manual"
 keys = []
 owner = "dudanogueira"
 

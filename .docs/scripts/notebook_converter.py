@@ -488,8 +488,29 @@ class Renderer:
                 if code.strip():
                     blocks.append(fence(code, "python"))
                 blocks.extend(self.render_outputs(cell.get("outputs", [])))
-        text = "\n\n".join(blocks)
-        return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+        return collapse_blank_lines("\n\n".join(blocks)).strip() + "\n"
+
+
+def collapse_blank_lines(text: str) -> str:
+    """Collapse runs of empty lines to one, outside fenced blocks only.
+
+    Code and output fences keep their content byte for byte."""
+    out: list[str] = []
+    fence_open: str | None = None
+    for line in text.split("\n"):
+        stripped = line.lstrip()
+        if fence_open is None:
+            fm = re.match(r"^(`{3,}|~{3,})", stripped)
+            if fm:
+                fence_open = fm.group(1)
+            elif line == "" and out and out[-1] == "":
+                continue
+        else:
+            closing = stripped.strip()
+            if len(closing) >= len(fence_open) and set(closing) == {fence_open[0]}:
+                fence_open = None
+        out.append(line)
+    return "\n".join(out)
 
 
 def inside(root: Path, path: Path) -> bool:

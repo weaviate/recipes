@@ -36,12 +36,16 @@ ifndef NB
 endif
 	$(PYTHON) $(SCRIPTS)/validate_index.py
 	$(PYTHON) $(SCRIPTS)/lint_notebooks.py "$(NB)" --report-only
-	$(PYTHON) $(SCRIPTS)/generate_markdown.py --out $(PREVIEW_DIR) --notebook "$(NB)" --list $(PREVIEW_DIR)/last-preview.txt
-	node $(SCRIPTS)/check_mdx.mjs $$(cat $(PREVIEW_DIR)/last-preview.txt)
+	@# Clear only the recipe pages and images of the last preview, never a docs checkout.
+	@[ -n "$(PREVIEW_DIR)" ] || { echo "PREVIEW_DIR is empty" >&2; exit 1; }
+	@[ ! -e "$(PREVIEW_DIR)/docusaurus.config.js" ] || { echo "PREVIEW_DIR is a docs checkout. Use DOCS_DIR to sync into one." >&2; exit 1; }
+	@for d in "$(PREVIEW_DIR)"/docs/*/recipes "$(PREVIEW_DIR)/static/img/recipes"; do [ ! -d "$$d" ] || find "$$d" -delete; done
+	$(PYTHON) $(SCRIPTS)/generate_markdown.py --out "$(PREVIEW_DIR)" --notebook "$(NB)"
+	node $(SCRIPTS)/check_mdx.mjs "$(PREVIEW_DIR)/docs"
 ifdef DOCS_DIR
 	$(PYTHON) $(SCRIPTS)/sync_docs.py --docs-dir "$(DOCS_DIR)" --only "$(NB)"
 endif
-	@echo "Preview written under $(abspath $(PREVIEW_DIR))/docs"
+	@echo "Preview written under $$(cd "$(PREVIEW_DIR)" && pwd)/docs"
 
 test:
 	$(PYTHON) -m pytest -q .docs/tests

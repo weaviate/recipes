@@ -10,6 +10,8 @@ Checks:
            than 5 generative call sites, or a `.generate.` query with `single_prompt` whose
            `limit` is above 5 or not a literal (one generative call per result) is an error.
   pin      docs = "page" notebooks: `pip install weaviate-client` without a version bound (warning).
+  markdown a markdown cell with 2 or more lines of Python outside a code fence, which renders
+           as prose (warning).
 
 With no notebook arguments every notebook in the repo is linted. --changed-from lints only the
 notebooks whose .ipynb file changed since REF (strict in CI). --entry-changed-from lists the
@@ -21,10 +23,13 @@ notebooks whose index entry changed but whose file did not (CI lints those in re
 from __future__ import annotations
 
 import argparse
+import ast
+import io
 import json
 import re
 import subprocess
 import sys
+import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -56,7 +61,9 @@ SECRETS = (
         ),
     ),
 )
-PLACEHOLDER = re.compile(r"(?i)your|xxxx|replace|example|dummy|placeholder|<|\*\*\*|_here|^[A-Z0-9_]+$")
+# Checked only against the value of a generic "hard-coded key", never a provider-specific token.
+# An all-caps env var name (OPENAI_API_KEY) is exempt, case-sensitively.
+PLACEHOLDER = re.compile(r"(?i)your|xxxx|replace|example|dummy|placeholder|<|\*\*\*|_here|(?-i:^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$)")
 
 # Embedding modules that run locally or on Weaviate itself, so CI can use them without a provider key.
 LOCAL_VECTORIZERS = {"weaviate", "transformers", "ollama", "contextionary", "gpt4all", "model2vec",
@@ -71,6 +78,9 @@ MAX_GENERATIVE = 5
 # A `.generate.<query>(` call. fetch_object_by_id returns one object, so it has no fan-out.
 GENERATE_QUERY_RE = re.compile(r"\.generate\.(?P<method>near_text|near_vector|near_object|near_image|near_media|hybrid|bm25|fetch_objects)\(")
 LIMIT_RE = re.compile(r"\blimit\s*=\s*(?P<val>[^,)\s]+)")
+# Statements that do not read as prose. A method call (`a.b(...)`) and an annotated assignment
+# with a value also count. A bare annotation (`Note: important`) is prose.
+CODE_STATEMENTS = (ast.Assign, ast.AugAssign, ast.Import, ast.ImportFrom)
 PIP_CLIENT_RE = re.compile(r"pip install[^\n]*?\bweaviate-client(?:\[[^\]]*\])?(?P<spec>[<>=!~][^\s\"']*)?")
 
 
@@ -110,7 +120,46 @@ def output_texts(cell: dict):
 
 
 def strip_comments(code: str) -> str:
-    return "\n".join(line for line in code.splitlines() if not line.lstrip().startswith("#"))
+    """Code without comments, trailing ones too. A `#` inside a string is kept."""
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(code).readline))
+    except (tokenize.TokenError, SyntaxError):
+        # IPython magics or partial code: drop full-line comments only.
+        return "\n".join(line for line in code.splitlines() if not line.lstrip().startswith("#"))
+    lines = io.StringIO(code).readlines()
+    for tok in reversed(tokens):
+        if tok.type == tokenize.COMMENT:
+            (row, col), (_, end) = tok.start, tok.end
+            lines[row - 1] = lines[row - 1][:col] + lines[row - 1][end:]
+    return "".join(lines)
+
+
+def python_lines_outside_fences(markdown: str) -> list[str]:
+    """Lines of a markdown cell, outside code fences, that parse as a Python statement."""
+    hits: list[str] = []
+    fence_open: str | None = None
+    for line in markdown.split("\n"):
+        s = line.strip()
+        fm = re.match(r"^(`{3,}|~{3,})", s)
+        if fence_open is None and fm:
+            fence_open = fm.group(1)
+            continue
+        if fence_open is not None:
+            if len(s) >= len(fence_open) and set(s) == {fence_open[0]}:
+                fence_open = None
+            continue
+        if not s or s.startswith(("#", "|", ">", "-", "*", "!", "[", "<")):
+            continue
+        try:
+            body = ast.parse(s).body
+        except SyntaxError:
+            continue
+        if len(body) == 1 and (isinstance(body[0], CODE_STATEMENTS) or (
+                isinstance(body[0], ast.AnnAssign) and body[0].value is not None) or (
+                isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Call)
+                and isinstance(body[0].value.func, ast.Attribute))):
+            hits.append(s)
+    return hits
 
 
 def call_args(code: str, open_paren: int) -> str:
@@ -149,9 +198,10 @@ def find_secrets(text: str) -> list[str]:
     hits = []
     for name, pat in SECRETS:
         for m in pat.finditer(text):
-            val = m.groupdict().get("val") or m.group(0)
-            if PLACEHOLDER.search(val):
+            val = m.groupdict().get("val")
+            if val is not None and PLACEHOLDER.search(val):
                 continue
+            val = val or m.group(0)
             hits.append(f"{name} ({val[:6]}...)")
     return hits
 
@@ -168,6 +218,11 @@ def lint(path: str, entry: dict | None, root: Path) -> Result:
     generative = 0
     for i, cell in enumerate(nb.get("cells", [])):
         src = ri.cell_source(cell)
+        if cell.get("cell_type") == "markdown":
+            stray = python_lines_outside_fences(src)
+            if len(stray) >= 2:
+                res.findings.append(Finding("warning", "markdown", f"{len(stray)} lines of Python outside a code fence "
+                                            f"(`{stray[0][:40]}`): make it a code cell or fence it", i))
         if cell.get("cell_type") == "code":
             code = strip_comments(src)
             for name, pat in BANNED:

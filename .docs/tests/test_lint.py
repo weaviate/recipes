@@ -23,6 +23,14 @@ def test_commented_code_is_not_banned(repo):
     assert findings(repo, cells, page_entry(notebook="feat/lint.ipynb", verify="manual")) == []
 
 
+def test_trailing_comments_are_not_banned(repo):
+    entry = page_entry(notebook="feat/lint.ipynb", verify="manual")
+    cells = [code('model = "gpt-4o-mini"  # cheaper than gpt-3.5-turbo\n%pip install -q x  # claude-2')]
+    assert levels(findings(repo, cells, entry), "banned") == []
+    # A `#` inside a string is not a comment.
+    assert levels(findings(repo, [code('m = "x#gpt-3.5-turbo"')], entry), "banned") == ["error"]
+
+
 def test_secrets_in_code_and_outputs_are_errors_everywhere(repo):
     key = "sk-proj-" + "a1B2c3D4e5" * 4
     cells = [code(
@@ -89,3 +97,46 @@ def test_changed_means_the_notebook_file(git_repo):
     index.write_text(index.read_text().replace('title = "One"', 'title = "One"\nverify = "ci"'))
     assert changed_notebooks(base, git_repo) == ["feat/two.ipynb"]
     assert entry_changed_notebooks(base, git_repo) == ["feat/one.ipynb"]
+
+
+# Fake tokens, built by concatenation so this file is not itself a secret-scan hit.
+FAKE_TOKENS = {
+    "AWS access key": "AKIA" + "Q7ZJ4M2XW9PL3KD8",
+    "Hugging Face token": "hf_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345",
+    "GitHub token": "ghp_" + "aBcDeFgHiJkLmNoPqRsT" + "uVwXyZ0123456789",
+    "hard-coded key": "AbCdEfGhIjKlMnOp" + "QrStUv123456",
+}
+
+
+def test_provider_tokens_are_found_whatever_their_case():
+    from lint_notebooks import find_secrets
+
+    for name, token in FAKE_TOKENS.items():
+        hits = find_secrets(f'credential = "{token}"\napi_key = "{token}"')
+        assert any(h.startswith(name) for h in hits), (name, hits)
+
+
+def test_env_var_names_and_placeholders_stay_exempt():
+    from lint_notebooks import find_secrets
+
+    for val in ("OPENAI_API_KEY_FOR_THE_DEMO", "WEAVIATE_CLUSTER_API_KEY_V2", "your-openai-api-key-goes-here",
+                "<paste-your-api-key-here-please>", "replace-me-with-a-real-api-key"):
+        assert find_secrets(f'api_key = "{val}"') == [], val
+    # A mixed-case random value is not an env var name.
+    assert find_secrets('api_key = "' + "AbCdEfGhIjKlMnOp" + 'QrStUv123456"')
+
+
+def test_python_in_a_markdown_cell_is_a_warning(repo):
+    from conftest import md
+
+    entry = {"docs": "repo-only"}
+    stray = md('import weaviate\nclient = weaviate.connect_to_local()\nclient.collections.delete("x")')
+    assert levels(findings(repo, [stray], entry), "markdown") == ["warning"]
+    fenced = md('Run this:\n\n```python\nimport weaviate\nclient = weaviate.connect_to_local()\n```')
+    prose = md("This is a sentence.\nprint it, then run it.\n- a = 1\n# Title")
+    # `Label: text` parses as a bare annotation, which is prose.
+    labels = md("Note: important\nTip: Weaviate")
+    assert levels(findings(repo, [fenced, prose, labels], entry), "markdown") == []
+    # An annotated assignment with a value is code.
+    annotated = md("limit: int = 5\nname: str = 'x'")
+    assert levels(findings(repo, [annotated], entry), "markdown") == ["warning"]

@@ -11,7 +11,7 @@ Generated pages are never committed to this repo. The sync workflow writes them 
 | `index.toml` | One `[[recipe]]` entry per notebook: docs status, page fields, verification mode, keys, owner |
 | `scripts/recipes_index.py` | Shared schema, notebook discovery and scanning used by every script |
 | `scripts/validate_index.py` | Checks `index.toml` against the schema and that every notebook has an entry. `--suggest` prints starter entries |
-| `scripts/lint_notebooks.py` | Banned APIs, secrets in code and outputs, the CI budget and install pins. `--report-only`, `--changed-from REF` (notebook files changed), `--entry-changed-from REF` (index entries changed), `--pages`, `--json FILE` |
+| `scripts/lint_notebooks.py` | Banned APIs, secrets in code and outputs, the CI budget, install pins and Python left in markdown cells. `--report-only`, `--changed-from REF` (notebook files changed), `--entry-changed-from REF` (index entries changed), `--pages`, `--json FILE` |
 | `scripts/notebook_converter.py` | Converts one notebook to MDX: frontmatter, generated marker, `RecipeHeader`, MDX-safe escaping, images, pinned links |
 | `scripts/generate_markdown.py` | Renders page notebooks (or any notebook with `--notebook`) into a scratch folder in the docs layout |
 | `scripts/sync_docs.py` | Writes the pages, images, `src/data/recipes.json`, `src/data/recipes-sync.json` and redirects into a docs checkout |

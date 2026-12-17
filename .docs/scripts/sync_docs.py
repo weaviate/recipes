@@ -218,6 +218,8 @@ class Sync:
         for e in sorted(ri.page_entries(index), key=lambda e: (e["section"], e["slug"])):
             key = f"{e['section']}/{e['slug']}"
             current_keys.add((e["section"], e["slug"]))
+            if only and e["notebook"] != only:
+                continue
             catalogue.append(
                 {
                     "slug": e["slug"],
@@ -245,27 +247,37 @@ class Sync:
             self.sync_images(page.section, page.slug, page.images)
             self.warnings += [f"{e['notebook']}: {w}" for w in page.warnings]
 
-        # A single-page sync (--only) leaves removals, stray images and redirects alone.
-        if not only:
+        # A single-page sync (--only) leaves removals, stray images and redirects alone, and
+        # keeps the other pages' catalogue entries as they are.
+        if only:
+            keep = [r for r in old_catalogue if isinstance(r, dict) and r.get("notebook") != only
+                    and (r.get("section"), r.get("slug")) != (catalogue[0]["section"], catalogue[0]["slug"])]
+            catalogue = sorted(keep + catalogue, key=lambda r: (str(r.get("section")), str(r.get("slug"))))
+        else:
             redirects_add = []
-            fallbacks = {}  # removed page path -> its notebook on GitHub (main)
+            fallbacks = {}  # removed page path -> its notebook on GitHub
             for (section, slug), (rel, m) in sorted(existing.items()):
                 if (section, slug) in current_keys:
                     continue
                 self.delete(rel)
                 self.delete_images(f"{section}/{slug}")
-                redirects_add.append(self.redirect_for(index, section, slug, m.group("notebook")))
-                fallbacks[f"/{section}/recipes/{slug}"] = github_url(m.group("notebook"))
+                nb, sha = m.group("notebook"), m.group("sha")
+                redirects_add.append(self.redirect_for(index, section, slug, nb, sha))
+                fallbacks[f"/{section}/recipes/{slug}"] = self.notebook_url(nb, sha)
             self.prune_stray_images(current_keys)
             self.update_redirects(redirects_add, current_keys, fallbacks)
             self.write(SYNC_JSON, dump_json({"source_sha": self.sha}).encode("utf-8"))
 
         self.write(RECIPES_JSON, dump_json(catalogue).encode("utf-8"))
 
-    def redirect_for(self, index: dict, section: str, slug: str, notebook: str) -> dict:
+    def notebook_url(self, notebook: str, page_sha: str) -> str:
+        """The notebook on GitHub: main while it exists, else the commit its page was pinned to."""
+        return github_url(notebook) if (self.root / notebook).is_file() else github_url(notebook, page_sha)
+
+    def redirect_for(self, index: dict, section: str, slug: str, notebook: str, page_sha: str) -> dict:
         # A page whose notebook is still a page under a new slug redirects to the new page (an
         # internal path). Otherwise the old URL goes to the notebook on GitHub.
-        to = github_url(notebook)
+        to = self.notebook_url(notebook, page_sha)
         for e in ri.page_entries(index):
             if e["notebook"] == notebook:
                 to = f"/{e['section']}/recipes/{e['slug']}"

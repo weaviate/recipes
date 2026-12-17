@@ -30,6 +30,14 @@ def test_redact_removes_a_notebook_that_still_has_secrets(tmp_path, monkeypatch)
     assert (out / "result.json").exists()
 
 
+def test_redact_removes_a_notebook_with_a_leaked_hf_token(tmp_path):
+    out = tmp_path / "run"
+    leaked = "hf_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"  # mixed case, so not an env var name
+    write_nb(out / "executed.ipynb", [code("login()", [{"output_type": "stream", "name": "stdout", "text": leaked + "\n"}])])
+    assert run_notebook.redact(out) is False
+    assert not (out / "executed.ipynb").exists()
+
+
 def test_redact_replaces_the_unescaped_non_ascii_form(tmp_path, monkeypatch):
     secret = "pässwörd-\"quoted\"-value"
     monkeypatch.setenv("WEAVIATE_API_KEY", secret)

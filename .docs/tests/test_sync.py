@@ -337,3 +337,40 @@ def test_pages_pinned_to_their_notebooks_last_commit(git_repo, tmp_path):
     assert by_slug["two"]["source_sha"] == head
     assert f"weaviate/recipes@{first} feat/one.ipynb" in (docs / "docs/weaviate/recipes/one.mdx").read_text()
     assert read_json(docs, "src/data/recipes-sync.json") == {"source_sha": head}
+
+
+def test_removed_notebook_redirects_to_the_pinned_commit(repo, tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    run(repo, docs, index(page_entry()))
+    (repo / "feat/one.ipynb").unlink()  # gone from main, so a main link would 404
+    run(repo, docs, index())
+    pinned = f"https://github.com/weaviate/recipes/blob/{SHA}/feat/one.ipynb"
+    assert read_json(docs, "src/data/recipes-redirects.json") == [{"from": "/weaviate/recipes/one", "to": pinned}]
+
+
+def test_removed_notebook_fallback_uses_the_pinned_commit(repo, tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    run(repo, docs, index(page_entry()))
+    run(repo, docs, index(page_entry(slug="one-b")))
+    (repo / "feat/one.ipynb").unlink()
+    run(repo, docs, index())
+    pinned = f"https://github.com/weaviate/recipes/blob/{SHA}/feat/one.ipynb"
+    assert [r["to"] for r in read_json(docs, "src/data/recipes-redirects.json")] == [pinned, pinned]
+
+
+def test_only_keeps_the_other_catalogue_entries(repo, tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    two = page_entry(notebook="feat/two.ipynb", slug="two", title="Two")
+    run(repo, docs, index(page_entry(), two), tested={"weaviate/two": {"weaviate": "1.41.3", "client": "4.18.0", "date": "2026-12-01"}})
+    before = read_json(docs, "src/data/recipes.json")
+    # --only leaves the page for two in place, so its entry stays even though the index dropped it,
+    # and a new page that was never synced gets no entry.
+    three = page_entry(notebook="feat/two.ipynb", slug="three", title="Three")
+    run(repo, docs, index(page_entry(title="One, retitled"), three), only="feat/one.ipynb")
+    after = read_json(docs, "src/data/recipes.json")
+    assert [r["slug"] for r in after] == ["one", "two"]
+    assert after[0]["title"] == "One, retitled"
+    assert after[1] == before[1]
