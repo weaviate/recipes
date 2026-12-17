@@ -1,4 +1,4 @@
-"""Shared helpers for the recipes tooling: the index schema, notebook discovery and scanning.
+"""Shared helpers for the recipes tooling: the index schema, git, paths and notebook reading.
 
 Every script in .docs/scripts imports this module, so the schema lives in one place.
 """
@@ -6,6 +6,7 @@ Every script in .docs/scripts imports this module, so the schema lives in one pl
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -16,6 +17,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 DOCS_DIR = SCRIPTS_DIR.parent
 REPO_ROOT = DOCS_DIR.parent
 INDEX_PATH = DOCS_DIR / "index.toml"
+INDEX_REL = ".docs/index.toml"
 
 GITHUB_REPO = "weaviate/recipes"
 GITHUB_BASE = f"https://github.com/{GITHUB_REPO}"
@@ -23,24 +25,11 @@ COLAB_BASE = f"https://colab.research.google.com/github/{GITHUB_REPO}"
 
 # --- Schema ---------------------------------------------------------------
 
-DOCS_VALUES = ("page", "link-ready", "repo-only")
+DOCS_VALUES = ("page", "link-ready")
 SECTIONS = ("weaviate", "query-agent")
 GROUPS = ("search", "rag", "agents", "ingest", "operate", "evaluate")
 VERIFY_VALUES = ("ci", "manual")
-FIELDS = (
-    "notebook",
-    "title",
-    "description",
-    "docs",
-    "section",
-    "slug",
-    "group",
-    "tags",
-    "verify",
-    "keys",
-    "min_weaviate",
-    "owner",
-)
+FIELDS = ("notebook", "title", "description", "docs", "section", "slug", "group", "tags", "verify", "keys", "owner")
 PAGE_REQUIRED = ("description", "section", "slug", "group")
 # Slugs are URL path segments. `index` would collide with the section landing page.
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -91,7 +80,7 @@ DISPLAYED_SIDEBAR = {
     "query-agent": "agentsSidebar",
 }
 
-# Notebooks under these folders are not recipes and need no index entry.
+# Notebooks under these folders are not recipes.
 EXCLUDED_DIRS = ("templates/",)
 
 # --- Loading --------------------------------------------------------------
@@ -107,7 +96,6 @@ def entries(index: dict) -> list[dict]:
     out = []
     for raw in index.get("recipe", []):
         e = dict(raw)
-        e.setdefault("docs", "repo-only")
         e.setdefault("verify", "manual")
         e.setdefault("tags", [])
         e.setdefault("keys", [])
@@ -116,49 +104,63 @@ def entries(index: dict) -> list[dict]:
 
 
 def page_entries(index: dict) -> list[dict]:
-    return [e for e in entries(index) if e["docs"] == "page"]
+    return [e for e in entries(index) if e.get("docs") == "page"]
+
+
+def repo_path(path: str, root: Path = REPO_ROOT) -> str:
+    """A notebook path from the command line as a repo-relative POSIX path (`./a` and `/abs/a` work)."""
+    p = Path(path)
+    if p.is_absolute():
+        try:
+            p = p.resolve().relative_to(root.resolve())
+        except ValueError:
+            die(f"{path} is not inside the repo {root}")
+    return posixpath.normpath(p.as_posix())
 
 
 def list_notebooks(root: Path = REPO_ROOT) -> list[str]:
-    """Repo-relative paths of every notebook, sorted. Uses git when available."""
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "*.ipynb"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        paths = {p for p in out.splitlines() if p and (root / p).exists()}
-    except (OSError, subprocess.CalledProcessError):
-        paths = {p.relative_to(root).as_posix() for p in root.rglob("*.ipynb")}
-    paths = {p for p in paths if ".ipynb_checkpoints" not in p}
+    """Repo-relative paths of every notebook (tracked or untracked, not ignored), sorted."""
+    out = git(root, "ls-files", "--cached", "--others", "--exclude-standard", "*.ipynb")
+    paths = {p for p in out.splitlines() if p and (root / p).exists() and ".ipynb_checkpoints" not in p}
     return sorted(p for p in paths if not p.startswith(EXCLUDED_DIRS))
 
 
-def git_head_sha(root: Path = REPO_ROOT) -> str:
+# --- Git ------------------------------------------------------------------
+
+
+def git(root: Path, *args: str) -> str:
+    """Output of a git command. Exits with git's error when it fails."""
     try:
-        return subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "0" * 40
+        return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as exc:
+        die(f"git {' '.join(args)} failed: {getattr(exc, 'stderr', '') or exc}".strip())
 
 
 def notebook_sha(notebook: str, root: Path = REPO_ROOT) -> str:
     """Full sha of the last commit that changed the notebook, else HEAD (an uncommitted notebook)."""
+    return git(root, "log", "-1", "--format=%H", "--", notebook).strip() or git(root, "rev-parse", "HEAD").strip()
+
+
+def affected_notebooks(ref: str, root: Path = REPO_ROOT) -> list[str]:
+    """Notebooks to check strictly since REF.
+
+    A notebook counts when its .ipynb changed, or its index entry is new or has another
+    `docs` or `verify` value than the index at REF (missing or older schema: all count).
+    """
+    changed = set(git(root, "diff", "--name-only", "--diff-filter=ACMR", f"{ref}...HEAD", "--", "*.ipynb").splitlines())
+    old = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{INDEX_REL}"], capture_output=True, text=True)
     try:
-        sha = subprocess.run(
-            ["git", "-C", str(root), "log", "-1", "--format=%H", "--", notebook],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        sha = ""
-    return sha or git_head_sha(root)
+        old_raw = tomllib.loads(old.stdout).get("recipe", []) if old.returncode == 0 else []
+    except tomllib.TOMLDecodeError:
+        old_raw = []
+    before = {r.get("notebook"): (r.get("docs"), r.get("verify", "manual")) for r in old_raw if isinstance(r, dict)}
+    for e in entries(load_index(root / INDEX_REL)):
+        if before.get(e["notebook"]) != (e.get("docs"), e["verify"]) and (root / e["notebook"]).is_file():
+            changed.add(e["notebook"])
+    return sorted(p for p in changed if not p.startswith(EXCLUDED_DIRS))
 
 
-# --- Notebook scanning ----------------------------------------------------
+# --- Notebooks ------------------------------------------------------------
 
 
 def read_notebook(path: Path) -> dict:
@@ -175,72 +177,27 @@ def code_sources(nb: dict) -> list[tuple[int, str]]:
     return [(i, cell_source(c)) for i, c in enumerate(nb.get("cells", [])) if c.get("cell_type") == "code"]
 
 
-GENERIC_HEADINGS = {"setup", "dependencies", "introduction", "overview", "prerequisites", "install", "installation"}
+FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 
 
-def first_heading(nb: dict) -> str | None:
-    """The first H1 in the notebook's markdown, else the first heading of any level."""
-    headings = []
-    for c in nb.get("cells", []):
-        if c.get("cell_type") != "markdown":
-            continue
-        for line in cell_source(c).splitlines():
-            m = re.match(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$", line)
-            if m:
-                headings.append((len(m.group(1)), clean_heading(m.group(2))))
-    for level, text in headings:
-        if level == 1 and text:
-            return text
-    return headings[0][1] if headings and headings[0][1] else None
+def fenced_lines(lines: list[str]) -> tuple[list[bool], str | None]:
+    """For each markdown line, whether it is in a code fence (delimiters included).
 
-
-def notebook_title(nb: dict, path: str) -> str:
-    """Title for an index entry: first heading, or the file name when the heading is generic."""
-    heading = first_heading(nb)
-    if heading and heading.lower().strip(" :") not in GENERIC_HEADINGS:
-        return heading
-    return Path(path).stem.replace("_", " ").replace("-", " ")
-
-
-def clean_heading(text: str) -> str:
-    text = re.sub(r"<[^>]+>", "", text)  # inline HTML
-    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)  # images
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # links
-    text = text.replace("**", "").replace("`", "")
-    return re.sub(r"\s+", " ", text).strip()
-
-
-ENV_PATTERNS = (
-    re.compile(r"""os\.environ\s*\[\s*["']([A-Z][A-Z0-9_]+)["']\s*\]"""),
-    re.compile(r"""os\.environ\.get\(\s*["']([A-Z][A-Z0-9_]+)["']"""),
-    re.compile(r"""os\.getenv\(\s*["']([A-Z][A-Z0-9_]+)["']"""),
-    re.compile(r"""userdata\.get\(\s*["']([A-Z][A-Z0-9_]+)["']"""),
-    re.compile(r"""["']([A-Z][A-Z0-9_]+)["']\s+(?:not\s+)?in\s+os\.environ"""),
-)
-KEYLIKE = re.compile(r"(KEY|TOKEN|SECRET|_URL|ENDPOINT|PASSWORD)$|API")
-# SDK clients that read their key from the environment without naming it in code.
-IMPLICIT_KEYS = (
-    (re.compile(r"\bAnthropic\(\s*\)"), "ANTHROPIC_API_KEY"),
-    (re.compile(r"\bOpenAI\(\s*\)"), "OPENAI_API_KEY"),
-    (re.compile(r"\bcohere\.ClientV?2?\(\s*\)"), "COHERE_API_KEY"),
-)
-
-
-def env_keys(nb: dict) -> list[str]:
-    """Credential-like env var names a notebook reads, mapped to canonical CI names."""
-    found = set()
-    for _, src in code_sources(nb):
-        for line in src.splitlines():
-            if line.lstrip().startswith("#"):
-                continue
-            for pat in ENV_PATTERNS:
-                for name in pat.findall(line):
-                    if KEYLIKE.search(name):
-                        found.add(KEY_ALIASES.get(name, name))
-            for pat, name in IMPLICIT_KEYS:
-                if pat.search(line):
-                    found.add(name)
-    return sorted(found)
+    Also returns the fence still open after the last line, or None.
+    """
+    flags: list[bool] = []
+    open_fence: str | None = None
+    for line in lines:
+        s = line.strip()
+        if open_fence is None:
+            m = FENCE_RE.match(s)
+            open_fence = m.group(1) if m else None
+            flags.append(bool(m))
+        else:
+            flags.append(True)
+            if len(s) >= len(open_fence) and set(s) == {open_fence[0]}:
+                open_fence = None
+    return flags, open_fence
 
 
 def die(msg: str, code: int = 1) -> None:

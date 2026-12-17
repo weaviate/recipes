@@ -3,67 +3,77 @@ from conftest import page_entry
 from validate_index import validate
 
 
-def repo_only(nb):
-    return {"notebook": nb, "title": nb}
+def link_ready(nb):
+    return {"notebook": nb, "title": nb, "docs": "link-ready"}
 
 
 def test_valid_index_passes(repo):
-    index = {"recipe": [page_entry(), repo_only("feat/two.ipynb")]}
+    index = {"recipe": [page_entry(), link_ready("feat/two.ipynb")]}
     assert validate(index, repo) == []
+
+
+def test_notebooks_without_an_entry_are_fine(repo):
+    assert validate({"recipe": [page_entry()]}, repo) == []
+
+
+def test_docs_is_required_and_repo_only_is_gone(repo):
+    for docs in (None, "repo-only"):
+        e = {"notebook": "feat/two.ipynb", "title": "Two"} | ({"docs": docs} if docs else {})
+        assert any("`docs` is" in x for x in validate({"recipe": [e]}, repo)), docs
+
+
+def test_ci_only_on_pages(repo):
+    e = link_ready("feat/two.ipynb") | {"verify": "ci"}
+    assert any('only valid on docs = "page"' in x for x in validate({"recipe": [e]}, repo))
 
 
 def test_page_needs_page_fields(repo):
     e = page_entry()
     del e["slug"], e["group"]
-    errors = validate({"recipe": [e, repo_only("feat/two.ipynb")]}, repo)
+    errors = validate({"recipe": [e]}, repo)
     assert any("`slug` is required" in x for x in errors)
     assert any("`group` is required" in x for x in errors)
 
 
 def test_bad_values_and_unknown_fields(repo):
-    e = page_entry(docs="featured", group="misc", verify="nightly", featured=True)
-    errors = validate({"recipe": [e, repo_only("feat/two.ipynb")]}, repo)
+    e = page_entry(docs="featured", group="misc", verify="nightly", featured=True, min_weaviate="1.41.0")
+    errors = validate({"recipe": [e]}, repo)
     assert any("`docs` is 'featured'" in x for x in errors)
     assert any("`group` is 'misc'" in x for x in errors)
     assert any("`verify` is 'nightly'" in x for x in errors)
     assert any("unknown field `featured`" in x for x in errors)
+    assert any("unknown field `min_weaviate`" in x for x in errors)
 
 
 def test_duplicate_slug_in_section(repo):
-    a = page_entry()
-    b = page_entry(notebook="feat/two.ipynb")
-    errors = validate({"recipe": [a, b]}, repo)
+    errors = validate({"recipe": [page_entry(), page_entry(notebook="feat/two.ipynb")]}, repo)
     assert any("already used in section" in x for x in errors)
 
 
 def test_same_slug_in_other_section_is_fine(repo):
-    a = page_entry()
     b = page_entry(notebook="feat/two.ipynb", section="query-agent")
-    assert validate({"recipe": [a, b]}, repo) == []
+    assert validate({"recipe": [page_entry(), b]}, repo) == []
 
 
-def test_missing_notebook_and_missing_entry(repo):
-    errors = validate({"recipe": [page_entry(notebook="feat/gone.ipynb"), page_entry(slug="x")]}, repo)
+def test_missing_notebook(repo):
+    errors = validate({"recipe": [page_entry(notebook="feat/gone.ipynb")]}, repo)
     assert any("notebook file not found: feat/gone.ipynb" in x for x in errors)
-    assert any(x.startswith("feat/two.ipynb: notebook has no entry") for x in errors)
 
 
 def test_ci_keys_must_be_ci_secrets(repo):
-    e = page_entry(keys=["OPENAI_API_KEY", "MISTRAL_API_KEY"])
-    errors = validate({"recipe": [e, repo_only("feat/two.ipynb")]}, repo)
+    errors = validate({"recipe": [page_entry(keys=["OPENAI_API_KEY", "MISTRAL_API_KEY"])]}, repo)
     assert any("MISTRAL_API_KEY are not available in CI" in x for x in errors)
-    manual = page_entry(keys=["MISTRAL_API_KEY"], verify="manual")
-    assert validate({"recipe": [manual, repo_only("feat/two.ipynb")]}, repo) == []
+    assert validate({"recipe": [page_entry(keys=["MISTRAL_API_KEY"], verify="manual")]}, repo) == []
 
 
 def test_unknown_top_level_table(repo):
-    errors = validate({"config": {}, "recipe": [page_entry(), repo_only("feat/two.ipynb")]}, repo)
+    errors = validate({"config": {}, "recipe": [page_entry()]}, repo)
     assert any("unknown table [config]" in x for x in errors)
 
 
 def test_slug_rules(repo):
     for slug, msg in (("One", "lowercase"), ("a.b", "lowercase"), ("-a", "lowercase"), ("index", "reserved")):
-        errors = validate({"recipe": [page_entry(slug=slug), repo_only("feat/two.ipynb")]}, repo)
+        errors = validate({"recipe": [page_entry(slug=slug)]}, repo)
         assert any(f"`slug` {slug!r}" in x and msg in x for x in errors), (slug, errors)
     for slug in ("weaviate_embeddings_service", "rag-2", "0x"):
-        assert validate({"recipe": [page_entry(slug=slug), repo_only("feat/two.ipynb")]}, repo) == []
+        assert validate({"recipe": [page_entry(slug=slug)]}, repo) == []

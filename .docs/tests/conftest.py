@@ -74,12 +74,10 @@ def git(root: Path, *args: str) -> str:
 
 @pytest.fixture
 def git_repo(repo):
-    """The tiny repo as a git repo: commit 1 has both notebooks and an index, commit 2 changes two.ipynb."""
+    """The tiny repo as a git repo: commit 1 has both notebooks and an index listing one.ipynb,
+    commit 2 changes two.ipynb."""
     (repo / ".docs").mkdir()
-    (repo / ".docs" / "index.toml").write_text(
-        '[[recipe]]\nnotebook = "feat/one.ipynb"\ntitle = "One"\n\n'
-        '[[recipe]]\nnotebook = "feat/two.ipynb"\ntitle = "Two"\n'
-    )
+    (repo / ".docs" / "index.toml").write_text('[[recipe]]\nnotebook = "feat/one.ipynb"\ntitle = "One"\ndocs = "link-ready"\n')
     git(repo, "init", "-q", "-b", "main")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "one")

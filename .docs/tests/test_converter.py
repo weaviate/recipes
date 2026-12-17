@@ -185,18 +185,6 @@ def test_default_sha_is_the_notebooks_last_commit(git_repo):
     assert f"weaviate/recipes@{first} feat/one.ipynb" in page.mdx
 
 
-def test_blank_lines_inside_fences_are_kept(repo):
-    src = 'PROMPT = """first\n\n\nlast"""\nprint(PROMPT)'
-    page = render(repo, [
-        md("Intro.\n\n\n\nMore prose."),
-        code(src, [{"output_type": "stream", "name": "stdout", "text": "first\n\n\nlast\n"}]),
-    ])
-    assert "```python\n" + src + "\n```" in page.mdx
-    assert '```text title="Output"\nfirst\n\n\nlast\n```' in page.mdx
-    # Prose outside fences still collapses to one blank line.
-    assert "Intro.\n\nMore prose." in page.mdx
-
-
 def test_preview_slug_is_a_valid_slug():
     from generate_markdown import preview_slug
     from recipes_index import slug_problem

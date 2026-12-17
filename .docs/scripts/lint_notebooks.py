@@ -1,7 +1,7 @@
 """Lint recipe notebooks against the recipe contract (CONTRIBUTING.md).
 
 Usage:
-  python .docs/scripts/lint_notebooks.py [NOTEBOOK ...] [--changed-from REF] [--report-only] [--json FILE]
+  python .docs/scripts/lint_notebooks.py [NOTEBOOK ...] [--changed-from REF] [--pages] [--report-only]
 
 Checks:
   banned   legacy APIs and retired models. Error for docs = "page" notebooks, reported for the rest.
@@ -13,11 +13,10 @@ Checks:
   markdown a markdown cell with 2 or more lines of Python outside a code fence, which renders
            as prose (warning).
 
-With no notebook arguments every notebook in the repo is linted. --changed-from lints only the
-notebooks whose .ipynb file changed since REF (strict in CI). --entry-changed-from lists the
-notebooks whose index entry changed but whose file did not (CI lints those in report mode).
---pages lints only the docs pages. The exit code is 1 when any error is found, unless
---report-only.
+With no notebook arguments every notebook in the repo is linted, listed in the index or not.
+--changed-from lints the notebooks whose .ipynb changed since REF or whose index entry is new or
+changed its `docs` or `verify` value (strict in CI). --pages lints only the docs pages. The exit
+code is 1 when any error is found, unless --report-only.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ import ast
 import io
 import json
 import re
-import subprocess
 import sys
 import tokenize
 from dataclasses import dataclass, field
@@ -42,7 +40,7 @@ BANNED = (
     ("v3 query builder", re.compile(r"\bclient\.query\.get\(|\.with_near_text\(|\.with_near_vector\(|\.with_bm25\(|\.with_hybrid\(|\.with_where\(|\.with_additional\(")),
     ("v3 schema API", re.compile(r"\bclient\.schema\.(create_class|create|get|delete_class|delete_all)\(")),
     ("v3 batch API", re.compile(r"\bclient\.batch\.(configure|add_data_object)\(")),
-    ("retired model", re.compile(r"gpt-3\.5|text-davinci|text-curie|text-babbage|text-ada-001|claude-2|claude-instant|claude-3-(?!5|7)|claude-3-5-sonnet-2024|command-nightly|command-light")),
+    ("retired model", re.compile(r"gpt-3\.5|text-davinci|text-curie|text-babbage|text-ada-001|claude-2|claude-instant|claude-3-|command-nightly|command-light")),
 )
 
 SECRETS = (
@@ -137,18 +135,10 @@ def strip_comments(code: str) -> str:
 def python_lines_outside_fences(markdown: str) -> list[str]:
     """Lines of a markdown cell, outside code fences, that parse as a Python statement."""
     hits: list[str] = []
-    fence_open: str | None = None
-    for line in markdown.split("\n"):
+    lines = markdown.split("\n")
+    for line, fenced in zip(lines, ri.fenced_lines(lines)[0]):
         s = line.strip()
-        fm = re.match(r"^(`{3,}|~{3,})", s)
-        if fence_open is None and fm:
-            fence_open = fm.group(1)
-            continue
-        if fence_open is not None:
-            if len(s) >= len(fence_open) and set(s) == {fence_open[0]}:
-                fence_open = None
-            continue
-        if not s or s.startswith(("#", "|", ">", "-", "*", "!", "[", "<")):
+        if fenced or not s or s.startswith(("#", "|", ">", "-", "*", "!", "[", "<")):
             continue
         try:
             body = ast.parse(s).body
@@ -208,7 +198,7 @@ def find_secrets(text: str) -> list[str]:
 
 def lint(path: str, entry: dict | None, root: Path) -> Result:
     entry = entry or {}
-    res = Result(path, entry.get("docs", "repo-only"), entry.get("verify", "manual"))
+    res = Result(path, entry.get("docs", "unlisted"), entry.get("verify", "manual"))
     try:
         nb = ri.read_notebook(root / path)
     except (OSError, json.JSONDecodeError) as exc:
@@ -252,35 +242,6 @@ def lint(path: str, entry: dict | None, root: Path) -> Result:
     return res
 
 
-def git_lines(root: Path, *args: str) -> list[str]:
-    out = subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
-    return [p for p in out.splitlines() if p]
-
-
-def changed_notebooks(ref: str, root: Path) -> list[str]:
-    """Notebooks whose .ipynb file changed since REF. Index-only changes are not included."""
-    paths = git_lines(root, "diff", "--name-only", "--diff-filter=ACMR", f"{ref}...HEAD", "--", "*.ipynb")
-    return sorted(p for p in paths if not p.startswith(ri.EXCLUDED_DIRS))
-
-
-def entry_changed_notebooks(ref: str, root: Path) -> list[str]:
-    """Notebooks whose index entry changed since REF while the notebook file itself did not."""
-    base = subprocess.run(["git", "-C", str(root), "show", f"{ref}:.docs/index.toml"], capture_output=True, text=True)
-    old: dict[str, dict] = {}
-    if base.returncode == 0:
-        try:
-            old = {e["notebook"]: e for e in ri.entries(ri.tomllib.loads(base.stdout)) if "notebook" in e}
-        except Exception:
-            old = {}
-    files = set(changed_notebooks(ref, root))
-    out = []
-    for e in ri.entries(ri.load_index(root / ".docs" / "index.toml")):
-        nb = e["notebook"]
-        if nb not in files and old.get(nb) != e and (root / nb).is_file():
-            out.append(nb)
-    return sorted(out)
-
-
 def table(results: list[Result], show_all: bool) -> str:
     rows = ["| notebook | docs | verify | errors | warnings | info | first problem |", "|---|---|---|---|---|---|---|"]
     for r in results:
@@ -295,23 +256,18 @@ def table(results: list[Result], show_all: bool) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("notebooks", nargs="*")
-    parser.add_argument("--changed-from", metavar="REF", help="lint only notebooks whose file changed since REF")
-    parser.add_argument("--entry-changed-from", metavar="REF",
-                        help="lint only notebooks whose index entry, not file, changed since REF")
+    parser.add_argument("--changed-from", metavar="REF", help="lint only notebooks affected since REF")
     parser.add_argument("--pages", action="store_true", help="lint only docs = \"page\" notebooks")
     parser.add_argument("--report-only", action="store_true", help="always exit 0")
-    parser.add_argument("--json", type=Path, help="write all findings as JSON")
     parser.add_argument("--verbose", "-v", action="store_true", help="list every finding")
     args = parser.parse_args()
 
     root = ri.REPO_ROOT
     by_nb = {e["notebook"]: e for e in ri.entries(ri.load_index())}
     if args.notebooks:
-        targets = [Path(p).resolve().relative_to(root).as_posix() if Path(p).is_absolute() else p for p in args.notebooks]
+        targets = [ri.repo_path(p) for p in args.notebooks]
     elif args.changed_from:
-        targets = changed_notebooks(args.changed_from, root)
-    elif args.entry_changed_from:
-        targets = entry_changed_notebooks(args.entry_changed_from, root)
+        targets = ri.affected_notebooks(args.changed_from, root)
     elif args.pages:
         targets = sorted(e["notebook"] for e in by_nb.values() if e["docs"] == "page")
     else:
@@ -330,10 +286,6 @@ def main() -> int:
     bad = sum(1 for r in results if r.count("error"))
     print(f"\n{len(results)} notebooks linted: {errors} errors in {bad} notebooks, {warnings} warnings, "
           f"{sum(r.count('info') for r in results)} legacy patterns reported")
-    if args.json:
-        args.json.write_text(json.dumps(
-            [{"notebook": r.notebook, "docs": r.docs, "verify": r.verify,
-              "findings": [f.__dict__ for f in r.findings]} for r in results], indent=2) + "\n")
     if errors and not args.report_only:
         return 1
     return 0

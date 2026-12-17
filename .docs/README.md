@@ -8,16 +8,16 @@ Generated pages are never committed to this repo. The sync workflow writes them 
 
 | File | What it does |
 |---|---|
-| `index.toml` | One `[[recipe]]` entry per notebook: docs status, page fields, verification mode, keys, owner |
-| `scripts/recipes_index.py` | Shared schema, notebook discovery and scanning used by every script |
-| `scripts/validate_index.py` | Checks `index.toml` against the schema and that every notebook has an entry. `--suggest` prints starter entries |
-| `scripts/lint_notebooks.py` | Banned APIs, secrets in code and outputs, the CI budget, install pins and Python left in markdown cells. `--report-only`, `--changed-from REF` (notebook files changed), `--entry-changed-from REF` (index entries changed), `--pages`, `--json FILE` |
+| `index.toml` | One `[[recipe]]` entry per recipe the docs use: docs status, page fields, verification mode, keys, owner |
+| `scripts/recipes_index.py` | Shared schema, git, path and notebook helpers used by every script |
+| `scripts/validate_index.py` | Checks `index.toml` against the schema |
+| `scripts/lint_notebooks.py` | Banned APIs, secrets in code and outputs, the CI budget, install pins and Python left in markdown cells. `--report-only`, `--changed-from REF` (affected notebooks), `--pages` |
 | `scripts/notebook_converter.py` | Converts one notebook to MDX: frontmatter, generated marker, `RecipeHeader`, MDX-safe escaping, images, pinned links |
-| `scripts/generate_markdown.py` | Renders page notebooks (or any notebook with `--notebook`) into a scratch folder in the docs layout |
-| `scripts/sync_docs.py` | Writes the pages, images, `src/data/recipes.json`, `src/data/recipes-sync.json` and redirects into a docs checkout |
+| `scripts/generate_markdown.py` | Renders one notebook into a scratch folder in the docs layout, for `make preview` |
+| `scripts/sync_docs.py` | Writes the pages, images, `src/data/recipes.json` and redirects into a docs checkout |
 | `scripts/check_mdx.mjs` | Compiles pages with MDX 3 and the docs remark plugins, and checks that referenced images exist |
 | `scripts/ci_plan.py` | Lists the `verify = "ci"` notebooks CI runs, with their compose file and keys |
-| `scripts/run_notebook.py` | Executes one notebook with papermill in CI, writes its tested-with result and redacts secrets from the executed copy |
+| `scripts/run_notebook.py` | Executes one notebook with papermill in CI and writes its tested-with result. `--redact DIR` removes secrets from the executed copy |
 | `tests/` | pytest tests for the validator, linter, converter and sync |
 | `package.json` | Pinned Node packages for `check_mdx.mjs` |
 
@@ -27,10 +27,12 @@ Generated pages are never committed to this repo. The sync workflow writes them 
 pip install -r .docs/requirements.txt
 make validate
 make lint                                   # report for every notebook
-make lint-changed BASE=origin/main          # strict, on notebook files changed since BASE
+make lint-changed BASE=origin/main          # strict, on notebooks affected since BASE
 make preview NB=path/to/notebook.ipynb      # render one page and compile it
 make test
 ```
+
+A notebook is affected when its file changed, or its index entry is new or changed its `docs` or `verify` value. CI lints affected notebooks strictly and runs the affected `verify = "ci"` ones.
 
 To sync every page into a local docs checkout:
 
@@ -43,16 +45,15 @@ python3 .docs/scripts/sync_docs.py --docs-dir <path to your weaviate/docs checko
 - Pages under `docs/<section>/recipes/` that start with the marker `{/* Generated from weaviate/recipes@<sha> <notebook>. Do not edit here: edit the notebook. */}`
 - Everything under `static/img/recipes/`, one folder per page: `static/img/recipes/<section>/<slug>/`
 - `src/data/recipes.json` (the catalogue the docs components read)
-- `src/data/recipes-sync.json` (`{"source_sha": ...}`, the recipes commit of the last full sync)
-- Entries it appends to `src/data/recipes-redirects.json`
+- The rules it writes in `src/data/recipes-redirects.json`
 
-Each page is pinned to the last commit that changed its notebook: the marker, `github_url`, `colab_url` and `source_sha` all use that full sha, so a page only changes when its notebook does.
+Each run deletes the generated pages and images and writes them fresh, so unchanged notebooks give unchanged files. Each page is pinned to the last commit that changed its notebook: the marker, `github_url`, `colab_url` and `source_sha` all use that full sha, so a page only changes when its notebook does.
 
-Hand-written pages, without the marker, are never touched. If a hand-written file sits where a generated page goes (`<slug>.md` or `<slug>.mdx`), the sync stops and lists it. Run it once with `--adopt` to replace those files.
+Hand-written pages, without the marker, are never touched. If a hand-written file sits where a generated page goes (`<slug>.md` or `<slug>.mdx`), the sync stops before it changes anything and lists the file. Remove or move it, then sync again.
 
-When a page stops being a page, the sync deletes it and its images and adds a redirect to the notebook on GitHub. When its slug changes, the redirect points at the new page (an internal `/<section>/recipes/<slug>` path).
+When a page goes away, the sync deletes it and its images and adds the redirect `{from, to, notebook, sha}`. Its `to` is the notebook's current page if it has one (a new slug), else the notebook on GitHub: on `main` while the file exists, else at the commit the page was pinned to. Each sync recomputes `to` for these rules and drops a rule whose `from` is a page again. Rules with only `from` and `to` are kept as they are.
 
-`tested` in `recipes.json` comes from `--tested-json`: the weekly CI run for `verify = "ci"` pages, or a release hand-check for `verify = "manual"` pages. Each value is `{weaviate, client, date}`, and any field may be `"unknown"`. Other runs keep the existing value.
+`tested` in `recipes.json` comes from `--tested-json`: the weekly CI run for `verify = "ci"` pages, or a release hand-check for `verify = "manual"` pages. Each value is `{weaviate, client, date}`. Without a new value, a page keeps its old one only while its notebook commit is the same. The sync workflow starts from the `recipes.json` of the open sync PR, so values that are not merged yet are kept.
 
 ## How the converter renders a notebook
 

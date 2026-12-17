@@ -1,12 +1,11 @@
 import json
-import re
 from pathlib import Path
 
 import pytest
 from conftest import code, write_nb
 
 import run_notebook
-from ci_plan import artifact_name, skip_keyed
+from ci_plan import skip_keyed
 
 
 def test_redact_replaces_secret_values(tmp_path, monkeypatch):
@@ -64,51 +63,52 @@ def test_redact_deletes_a_notebook_that_is_not_json(tmp_path, monkeypatch):
     assert not (out / "executed.ipynb").exists()
 
 
-def test_result_is_written_after_redaction_and_rejects_odd_versions(tmp_path, monkeypatch):
+CONNECTED = "Connected: True, Weaviate 1.41.3\n"
+
+
+@pytest.fixture
+def run_main(tmp_path, monkeypatch):
+    """Runs main() on a page entry with papermill faked to print `printed` from one cell."""
     import sys
     import types
 
-    secret = "s3cretvalue123"
-    monkeypatch.setenv("WEAVIATE_API_KEY", secret)
-    for alias in run_notebook.ri.KEY_ALIASES:
-        monkeypatch.setenv(alias, "")  # main() exports the aliases; this undoes that afterwards
+    def run(printed):
+        def execute_notebook(_src, dst, **_kw):
+            write_nb(Path(dst), [code("connect()", [{"output_type": "stream", "name": "stdout", "text": printed}])])
 
-    def execute_notebook(_src, dst, **_kw):
-        # A version line that carries the secret: result.json must never see it.
-        line = f"Connected: True, Weaviate 1.41.3-{secret}\n"
-        write_nb(Path(dst), [code("connect()", [{"output_type": "stream", "name": "stdout", "text": line}])])
+        monkeypatch.setitem(sys.modules, "papermill", types.SimpleNamespace(execute_notebook=execute_notebook))
+        entry = {"notebook": "feat/x.ipynb", "title": "X", "docs": "page", "section": "weaviate", "slug": "x"}
+        monkeypatch.setattr(run_notebook.ri, "load_index", lambda: {"recipe": [entry]})
+        monkeypatch.setattr(sys, "argv", ["run_notebook.py", "./feat/x.ipynb", "--out", str(tmp_path / "run")])
+        return run_notebook.main()
 
-    monkeypatch.setitem(sys.modules, "papermill", types.SimpleNamespace(execute_notebook=execute_notebook))
-    monkeypatch.setattr(run_notebook, "version_from_server", lambda: None)
-    monkeypatch.setattr(run_notebook.ri, "load_index", lambda: {"recipe": []})
-    out = tmp_path / "run"
-    monkeypatch.setattr(sys, "argv", ["run_notebook.py", "feat/x.ipynb", "--out", str(out)])
-    assert run_notebook.main() == 0
-    result = (out / "result.json").read_text()
-    assert secret not in result
-    assert json.loads(result)["/x"]["weaviate"] == "unknown"
+    return run
 
 
-@pytest.mark.parametrize("version, expected", [
-    ("1.41.3", "1.41.3"),
-    ("1.42.0-rc.1", "1.42.0-rc.1"),
-    ("1.41.3,", "unknown"),
-    ("1.41.3-<b>x</b>", "unknown"),
-    ("v1.41.3", "unknown"),
-    ("1.41.3\n", "unknown"),
-    (None, "unknown"),
-])
-def test_clean_version(version, expected):
-    assert run_notebook.clean_version(version) == expected
+def test_version_comes_from_the_connection_line(run_main, tmp_path, capsys):
+    assert run_main("Loading...\n" + CONNECTED) == 0
+    result = json.loads((tmp_path / "run" / "result.json").read_text())
+    assert result["weaviate/x"]["weaviate"] == "1.41.3"
 
 
-def test_versions_never_fall_back_to_a_fixed_value(tmp_path, monkeypatch):
-    executed = tmp_path / "executed.ipynb"
-    write_nb(executed, [code("print(...)", [{"output_type": "stream", "name": "stdout", "text": "Connected: True, Weaviate 1.41.3\n"}])])
-    assert run_notebook.version_from_outputs(executed) == "1.41.3"
-    write_nb(executed, [code("x = 1")])
-    assert run_notebook.version_from_outputs(executed) is None
+@pytest.mark.parametrize("printed", ["Weaviate 1.41.3\n", "Connected: False, Weaviate 1.41.3\n",
+                                     "Connected: True, Weaviate 1.41.3,\n", "Connected: True, Weaviate v1.41.3\n"])
+def test_a_run_without_the_connection_line_fails(run_main, tmp_path, capsys, printed):
+    assert run_main(printed) == 1
+    assert not (tmp_path / "run" / "result.json").exists()
+    assert "client.get_meta()['version']" in capsys.readouterr().err
 
+
+def test_every_ci_notebook_prints_the_connection_line():
+    from recipes_index import REPO_ROOT, load_index, page_entries, read_notebook
+
+    for e in page_entries(load_index()):
+        if e["verify"] == "ci":
+            sources = [c["source"] for c in read_notebook(REPO_ROOT / e["notebook"])["cells"]]
+            assert any(run_notebook.CONNECTED_LINE in "".join(s) for s in sources), e["notebook"]
+
+
+def test_client_version_is_unknown_without_the_package(monkeypatch):
     def missing(_):
         raise run_notebook.metadata.PackageNotFoundError("weaviate-client")
 
@@ -122,14 +122,3 @@ def test_fork_prs_skip_items_with_keys():
     assert kept == [items[0]]
     assert len(notices) == 1 and "b.ipynb" in notices[0] and "OPENAI_API_KEY" in notices[0]
     assert json.dumps(kept)
-
-
-def test_artifact_names_are_unique_and_safe():
-    page = {"notebook": "a/x.ipynb", "docs": "page", "section": "query-agent", "slug": "x"}
-    assert artifact_name(page) == "query-agent-x"
-    # Two notebooks with the same file name, and two paths that clean up to the same text.
-    others = [{"notebook": n, "docs": "repo-only"} for n in ("a/x.ipynb", "b/x.ipynb", "c/y z.ipynb", "c/y-z.ipynb")]
-    names = [artifact_name(e) for e in others]
-    assert len(set(names) | {"query-agent-x"}) == 5
-    assert all(re.fullmatch(r"repo-[A-Za-z0-9._-]+-[0-9a-f]{8}", n) for n in names)
-    assert names[0] == artifact_name({"notebook": "a/x.ipynb", "docs": "repo-only"})

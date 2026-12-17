@@ -6,15 +6,16 @@ Usage:
 
 Runs from the notebook's folder, so relative paths in the notebook work. Exports the legacy
 aliases of the Weaviate Cloud credentials (WCD_URL and friends) so older notebooks find them.
-On success writes DIR/result.json: {"<section>/<slug>": {"weaviate", "client", "date"}}.
-A version that cannot be read, or does not look like X.Y.Z[-suffix], is recorded as "unknown",
-never guessed. result.json is written after the redaction step.
+The executed notebook is saved as DIR/executed.ipynb.
 
-The executed notebook is saved as DIR/executed.ipynb either way. Before it leaves the runner,
-every secret value CI passed in (the CI keys in the environment) is replaced with [REDACTED]
-and the file is scanned for secrets. If anything is still found, executed.ipynb is deleted
-and only result.json remains. `--redact DIR` runs that step on its own, so the workflow can
-run it even when the notebook run was cut short.
+The Weaviate version comes from the line the template's connection cell prints:
+  Connected: True, Weaviate 1.41.3
+A run whose output has no such line fails. On success DIR/result.json is
+{"<section>/<slug>": {"weaviate", "client", "date"}}.
+
+`--redact DIR` replaces every secret value CI passed in with [REDACTED] in DIR/executed.ipynb
+and scans it. If anything is still found, executed.ipynb is deleted. The workflow runs it after
+every run, also when the run failed.
 """
 
 from __future__ import annotations
@@ -25,60 +26,26 @@ import json
 import os
 import re
 import sys
-import urllib.request
 from importlib import metadata
 from pathlib import Path
 
 import recipes_index as ri
 from lint_notebooks import find_secrets
 
-UNKNOWN = "unknown"
 EXECUTED = "executed.ipynb"
-# The template's connection cell prints this line, so the version comes from the run itself.
-CONNECTED_RE = re.compile(r"Connected: True, Weaviate (?P<version>\d+\.\d+\.\d+\S*)")
-# What a Weaviate version may look like in result.json (and so on a docs page).
-VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
+# The line the template's connection cell prints. The version part must look like X.Y.Z[-suffix].
+CONNECTED_RE = re.compile(r"^Connected: True, Weaviate (?P<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$", re.M)
+CONNECTED_LINE = "print(f\"Connected: {client.is_ready()}, Weaviate {client.get_meta()['version']}\")"
 
 
-def clean_version(version: str | None) -> str:
-    """The version if it looks like one, else "unknown"."""
-    return version if isinstance(version, str) and VERSION_RE.fullmatch(version) else UNKNOWN
-
-
-def version_from_outputs(executed: Path) -> str | None:
-    """The server version the notebook printed, if it used the template's connection cell."""
-    try:
-        nb = ri.read_notebook(executed)
-    except (OSError, json.JSONDecodeError):
-        return None
-    for cell in nb.get("cells", []):
+def weaviate_version(executed: Path) -> str | None:
+    """The server version from the template's connection line in the executed notebook."""
+    for cell in ri.read_notebook(executed).get("cells", []):
         for o in cell.get("outputs", []):
             text = o.get("text", "") if o.get("output_type") == "stream" else ""
-            text = "".join(text) if isinstance(text, list) else text
-            m = CONNECTED_RE.search(text)
+            m = CONNECTED_RE.search("".join(text) if isinstance(text, list) else text)
             if m:
                 return m.group("version")
-    return None
-
-
-def version_from_server() -> str | None:
-    """Ask the Weaviate the notebook used (still running after the run) for its version."""
-    candidates: list[tuple[str, str | None]] = [("http://localhost:8080", None), ("http://localhost:8079", None)]
-    if os.environ.get("WEAVIATE_URL"):
-        url = os.environ["WEAVIATE_URL"]
-        url = url if url.startswith("http") else f"https://{url}"
-        candidates.append((url.rstrip("/"), os.environ.get("WEAVIATE_API_KEY")))
-    for base, key in candidates:
-        req = urllib.request.Request(f"{base}/v1/meta")
-        if key:
-            req.add_header("Authorization", f"Bearer {key}")
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                version = json.load(resp).get("version")
-                if version:
-                    return str(version)
-        except Exception:
-            continue
     return None
 
 
@@ -86,7 +53,7 @@ def client_version() -> str:
     try:
         return metadata.version("weaviate-client")
     except metadata.PackageNotFoundError:
-        return UNKNOWN
+        return "unknown"
 
 
 def secret_values() -> list[str]:
@@ -120,7 +87,7 @@ def redact(out_dir: Path) -> bool:
         text = ""
     if not parses(text):
         executed.unlink()
-        print(f"Removed {executed}: it is not valid notebook JSON. Only result.json is kept.", file=sys.stderr)
+        print(f"Removed {executed}: it is not valid notebook JSON.", file=sys.stderr)
         return False
     for value in secret_values():
         # The notebook JSON escapes some characters (non-ASCII too, depending on the writer),
@@ -131,7 +98,7 @@ def redact(out_dir: Path) -> bool:
     if hits or not parses(text):
         executed.unlink()
         why = f"the secrets scan still found {len(hits)} match(es)" if hits else "it is not valid JSON"
-        print(f"Removed {executed}: {why} after redaction. Only result.json is kept.", file=sys.stderr)
+        print(f"Removed {executed}: {why} after redaction.", file=sys.stderr)
         return False
     executed.write_text(text, encoding="utf-8")
     return True
@@ -151,16 +118,20 @@ def main() -> int:
     if not args.notebook or not args.out:
         parser.error("NOTEBOOK and --out are required unless --redact is given")
 
+    notebook = ri.repo_path(args.notebook)
+    entry = next((e for e in ri.page_entries(ri.load_index()) if e["notebook"] == notebook), None)
+    if entry is None:
+        ri.die(f'{notebook} is not a docs = "page" entry in .docs/index.toml')
+
     import papermill  # imported late so the other scripts do not need it
 
     for alias, canonical in ri.KEY_ALIASES.items():
         if os.environ.get(canonical) and not os.environ.get(alias):
             os.environ[alias] = os.environ[canonical]
 
-    nb_path = (ri.REPO_ROOT / args.notebook).resolve()
+    nb_path = ri.REPO_ROOT / notebook
     args.out.mkdir(parents=True, exist_ok=True)
     executed = args.out.resolve() / EXECUTED
-    entry = next((e for e in ri.entries(ri.load_index()) if e["notebook"] == args.notebook), {})
     try:
         papermill.execute_notebook(
             str(nb_path),
@@ -171,25 +142,23 @@ def main() -> int:
             progress_bar=False,
         )
     except Exception as exc:
-        print(f"FAILED {args.notebook}: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
-        redact(args.out)
+        print(f"FAILED {notebook}: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
         return 1
 
-    # Redact first, so the version is read from the redacted notebook.
-    redact(args.out)
-    weaviate = clean_version(version_from_outputs(executed))
-    if weaviate == UNKNOWN:
-        weaviate = clean_version(version_from_server())
-    key = f"{entry.get('section', '')}/{entry.get('slug', Path(args.notebook).stem)}"
+    weaviate = weaviate_version(executed)
+    if weaviate is None:
+        print(f"FAILED {notebook}: no line `Connected: True, Weaviate X.Y.Z` in the output. "
+              f"The connection cell must end with:\n  {CONNECTED_LINE}", file=sys.stderr)
+        return 1
     result = {
-        key: {
+        f"{entry['section']}/{entry['slug']}": {
             "weaviate": weaviate,
             "client": client_version(),
             "date": dt.date.today().isoformat(),
         }
     }
     (args.out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(f"PASSED {args.notebook}: {json.dumps(result)}")
+    print(f"PASSED {notebook}: {json.dumps(result)}")
     return 0
 
 

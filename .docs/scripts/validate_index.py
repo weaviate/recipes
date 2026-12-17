@@ -1,15 +1,13 @@
 """Check .docs/index.toml against the recipe schema.
 
-Usage: python .docs/scripts/validate_index.py [--index PATH] [--root PATH] [--suggest]
+Usage: python .docs/scripts/validate_index.py
 
-Exits non-zero when any entry is invalid or a notebook in the repo has no entry.
---suggest prints a starter entry for every notebook that is missing one.
+Exits non-zero when any entry is invalid. Notebooks without an entry are not in the docs,
+which is fine.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
 import re
 import sys
 from pathlib import Path
@@ -17,7 +15,6 @@ from pathlib import Path
 import recipes_index as ri
 
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
-VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
 
 
@@ -55,18 +52,20 @@ def validate(index: dict, root: Path) -> list[str]:
                 err(f"duplicate entry for this notebook (first at entry {seen_notebooks[nb]})")
             seen_notebooks.setdefault(nb, n)
 
-        for field in ("title", "description", "section", "slug", "group", "min_weaviate", "owner"):
+        for field in ("title", "description", "section", "slug", "group", "owner"):
             if field in e and (not isinstance(e[field], str) or not e[field].strip()):
                 err(f"`{field}` must be a non-empty string")
         if not isinstance(e.get("title"), str) or not e.get("title", "").strip():
             err("`title` is required")
 
-        docs = e.get("docs", "repo-only")
+        docs = e.get("docs")
         if docs not in ri.DOCS_VALUES:
             err(f"`docs` is {docs!r}, expected one of {', '.join(ri.DOCS_VALUES)}")
         verify = e.get("verify", "manual")
         if verify not in ri.VERIFY_VALUES:
             err(f"`verify` is {verify!r}, expected one of {', '.join(ri.VERIFY_VALUES)}")
+        if verify == "ci" and docs != "page":
+            err('verify = "ci" is only valid on docs = "page" entries')
         if "section" in e and e["section"] not in ri.SECTIONS:
             err(f"`section` is {e['section']!r}, expected one of {', '.join(ri.SECTIONS)}")
         if "group" in e and e["group"] not in ri.GROUPS:
@@ -75,8 +74,6 @@ def validate(index: dict, root: Path) -> list[str]:
             problem = ri.slug_problem(e["slug"])
             if problem:
                 err(f"`slug` {e['slug']!r} {problem}")
-        if "min_weaviate" in e and isinstance(e["min_weaviate"], str) and not VERSION_RE.match(e["min_weaviate"]):
-            err(f"`min_weaviate` {e['min_weaviate']!r} must look like 1.41.0")
         if "owner" in e and isinstance(e["owner"], str) and not OWNER_RE.match(e["owner"]):
             err(f"`owner` {e['owner']!r} must be a GitHub handle without '@'")
 
@@ -104,54 +101,24 @@ def validate(index: dict, root: Path) -> list[str]:
                 if (sec, slug) in seen_slugs:
                     err(f"slug {slug!r} is already used in section {sec!r} (entry {seen_slugs[(sec, slug)]})")
                 seen_slugs.setdefault((sec, slug), n)
-
-    for nb in ri.list_notebooks(root):
-        if nb not in seen_notebooks:
-            errors.append(f"{nb}: notebook has no entry in .docs/index.toml (run with --suggest for a starter entry)")
     return errors
 
 
-def suggestion(root: Path, nb: str) -> str:
-    notebook = ri.read_notebook(root / nb)
-    lines = [
-        "[[recipe]]",
-        f"notebook = {json.dumps(nb)}",
-        f"title = {json.dumps(ri.notebook_title(notebook, nb), ensure_ascii=False)}",
-        'docs = "repo-only"',
-    ]
-    keys = ri.env_keys(notebook)
-    if keys:
-        lines.append("keys = [" + ", ".join(json.dumps(k) for k in keys) + "]")
-    return "\n".join(lines) + "\n"
-
-
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--index", type=Path, default=ri.INDEX_PATH)
-    parser.add_argument("--root", type=Path, default=ri.REPO_ROOT)
-    parser.add_argument("--suggest", action="store_true", help="print starter entries for notebooks without one")
-    args = parser.parse_args()
-
     try:
-        index = ri.load_index(args.index)
+        index = ri.load_index()
     except Exception as exc:  # TOML syntax errors carry the line number
-        print(f"{args.index}: cannot parse TOML: {exc}", file=sys.stderr)
+        print(f"{ri.INDEX_PATH}: cannot parse TOML: {exc}", file=sys.stderr)
         return 1
 
-    errors = validate(index, args.root)
-    if args.suggest:
-        listed = {e.get("notebook") for e in index.get("recipe", [])}
-        for nb in ri.list_notebooks(args.root):
-            if nb not in listed:
-                print(suggestion(args.root, nb))
-
-    all_entries = ri.entries(index)
-    pages = sum(1 for e in all_entries if e["docs"] == "page")
+    errors = validate(index, ri.REPO_ROOT)
     if errors:
         print(f"index.toml: {len(errors)} problem(s)", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
         return 1
+    all_entries = ri.entries(index)
+    pages = sum(1 for e in all_entries if e["docs"] == "page")
     print(f"index.toml OK: {len(all_entries)} entries, {pages} docs pages")
     return 0
 

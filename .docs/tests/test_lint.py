@@ -15,7 +15,14 @@ def levels(fs, check):
 def test_banned_is_error_for_pages_and_info_elsewhere(repo):
     cells = [code("client = weaviate.Client('http://x')\nwc.Configure.Vectorizer.none()\nmodel='gpt-3.5-turbo'")]
     assert levels(findings(repo, cells, page_entry(notebook="feat/lint.ipynb")), "banned") == ["error"] * 3
-    assert levels(findings(repo, cells, {"docs": "repo-only"}), "banned") == ["info"] * 3
+    assert levels(findings(repo, cells, None), "banned") == ["info"] * 3
+
+
+def test_every_claude_3_model_is_retired(repo):
+    entry = page_entry(notebook="feat/lint.ipynb", verify="manual")
+    for model in ("claude-3-haiku-20240307", "claude-3-5-sonnet-latest", "claude-3-7-sonnet-20250219"):
+        assert levels(findings(repo, [code(f"m = '{model}'")], entry), "banned") == ["error"], model
+    assert levels(findings(repo, [code("m = 'claude-sonnet-4-5'")], entry), "banned") == []
 
 
 def test_commented_code_is_not_banned(repo):
@@ -37,14 +44,14 @@ def test_secrets_in_code_and_outputs_are_errors_everywhere(repo):
         f'openai_api_key = "{key}"',
         [{"output_type": "stream", "name": "stdout", "text": "Authorization: Bearer " + "z" * 40 + "\n"}],
     )]
-    fs = findings(repo, cells, {"docs": "repo-only"})
+    fs = findings(repo, cells, None)
     assert levels(fs, "secret") == ["error"] * 3  # sk- pattern, assignment, bearer
     assert any("saved output" in f.message for f in fs)
 
 
 def test_placeholders_are_not_secrets(repo):
     cells = [code('api_key = "YOUR_OPENAI_API_KEY_GOES_HERE"\nos.environ["OPENAI_API_KEY"] = userdata.get("OPENAI_API_KEY")')]
-    assert levels(findings(repo, cells, {"docs": "repo-only"}), "secret") == []
+    assert levels(findings(repo, cells, None), "secret") == []
 
 
 def test_ci_budget(repo):
@@ -85,18 +92,47 @@ def test_single_prompt_fan_out(repo):
     assert levels(findings(repo, [code("c.generate.bm25(query='q', single_prompt='S')")], manual), "budget") == []
 
 
-def test_changed_means_the_notebook_file(git_repo):
+def test_affected_notebooks(git_repo):
     from conftest import git
-    from lint_notebooks import changed_notebooks, entry_changed_notebooks
+    from recipes_index import affected_notebooks
 
     base = git(git_repo, "rev-list", "--max-parents=0", "HEAD")
-    assert changed_notebooks(base, git_repo) == ["feat/two.ipynb"]
-    assert entry_changed_notebooks(base, git_repo) == []
-    # An index-only change (here a promotion to ci) is reported, not linted strictly.
     index = git_repo / ".docs" / "index.toml"
-    index.write_text(index.read_text().replace('title = "One"', 'title = "One"\nverify = "ci"'))
-    assert changed_notebooks(base, git_repo) == ["feat/two.ipynb"]
-    assert entry_changed_notebooks(base, git_repo) == ["feat/one.ipynb"]
+    original = index.read_text()
+    # A notebook file change counts, an unchanged entry does not.
+    assert affected_notebooks(base, git_repo) == ["feat/two.ipynb"]
+    # A promotion without a notebook change counts: a changed docs or verify value, or a new entry.
+    index.write_text(original.replace('"link-ready"', '"page"'))
+    assert affected_notebooks(base, git_repo) == ["feat/one.ipynb", "feat/two.ipynb"]
+    index.write_text(original + 'verify = "manual"\n')  # the default, so no change
+    assert affected_notebooks(base, git_repo) == ["feat/two.ipynb"]
+    index.write_text(original.replace("feat/one", "feat/three"))
+    (git_repo / "feat" / "three.ipynb").write_text((git_repo / "feat" / "one.ipynb").read_text())
+    assert affected_notebooks(base, git_repo) == ["feat/three.ipynb", "feat/two.ipynb"]
+
+
+def test_affected_notebooks_with_no_or_an_old_index_at_ref(git_repo):
+    from conftest import git
+    from recipes_index import affected_notebooks
+
+    head = git(git_repo, "rev-parse", "HEAD")
+    for old in (None, '[config]\nlayout = "recipes"\n', '[[recipe]]\nnotebook = "feat/one.ipynb"\ntitle = "One"\n'):
+        if old is None:
+            git(git_repo, "rm", "-q", ".docs/index.toml")
+        else:
+            (git_repo / ".docs" / "index.toml").write_text(old)
+            git(git_repo, "add", "-A")
+        git(git_repo, "commit", "-q", "-m", "old index")
+        git(git_repo, "checkout", "-q", head, "--", ".docs/index.toml")
+        git(git_repo, "commit", "-q", "-m", "new index")
+        assert affected_notebooks("HEAD~1", git_repo) == ["feat/one.ipynb"], old
+
+
+def test_notebook_paths_are_repo_relative(repo):
+    from recipes_index import repo_path
+
+    for p in ("feat/one.ipynb", "./feat/one.ipynb", "feat/../feat/one.ipynb", str(repo / "feat" / "one.ipynb")):
+        assert repo_path(p, repo) == "feat/one.ipynb", p
 
 
 # Fake tokens, built by concatenation so this file is not itself a secret-scan hit.
@@ -129,7 +165,7 @@ def test_env_var_names_and_placeholders_stay_exempt():
 def test_python_in_a_markdown_cell_is_a_warning(repo):
     from conftest import md
 
-    entry = {"docs": "repo-only"}
+    entry = None
     stray = md('import weaviate\nclient = weaviate.connect_to_local()\nclient.collections.delete("x")')
     assert levels(findings(repo, [stray], entry), "markdown") == ["warning"]
     fenced = md('Run this:\n\n```python\nimport weaviate\nclient = weaviate.connect_to_local()\n```')

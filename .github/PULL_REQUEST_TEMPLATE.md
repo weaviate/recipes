@@ -10,10 +10,10 @@ https://github.com/weaviate/recipes/blob/main/CONTRIBUTING.md
 - [ ] The notebook follows the recipe contract in [CONTRIBUTING.md](../CONTRIBUTING.md): first cell, standard connection cell, pinned installs, cleanup cell
 - [ ] It runs top to bottom and the outputs are committed
 - [ ] No keys, tokens or account IDs in code or outputs
-- [ ] `.docs/index.toml` has an entry for every new, moved or renamed notebook (`make validate`)
+- [ ] For a recipe the docs use: its `.docs/index.toml` entry is added or updated for a moved or renamed notebook (`make validate`)
 - [ ] `make lint` shows no errors for the notebooks in this PR
 - [ ] For a docs page (`docs = "page"`): `make preview NB=<notebook>` renders and compiles
-- [ ] For `verify = "ci"`: no third-party embedding calls, at most 5 generative calls, and `keys` lists only CI keys
+- [ ] For `verify = "ci"`: the connection cell prints the template's `Connected: ...` line, no third-party embedding calls, at most 5 generative calls, and `keys` lists only CI keys
 
 ## Promotion (optional)
 <!-- We'd love to promote your work. Leave a handle if you'd like a shoutout. -->

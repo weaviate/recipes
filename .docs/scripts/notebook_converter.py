@@ -350,43 +350,31 @@ class Renderer:
                 else:
                     out.append(f"[{image}]({self.link_href(m.group('href'))}{m.group('ltitle') or ''})")
             elif m.group("href").startswith(COLAB_ANCHOR_PREFIX):
-                out.append(self.render_link_text(m.group("text"), attachments))
+                out.append(self.render_markdown_inline(m.group("text"), attachments))
             else:
                 href = self.link_href(m.group("href"))
-                out.append(f"[{self.render_link_text(m.group('text'), attachments)}]({href}{title})")
+                out.append(f"[{self.render_markdown_inline(m.group('text'), attachments)}]({href}{title})")
             pos = end
         out.append(escape_text(text[pos:]))
         return "".join(out)
-
-    def render_link_text(self, text: str, attachments: dict) -> str:
-        parts = re.split(r"(`+[^`]*`+)", text)
-        return "".join(p if p.startswith("`") else self.render_markdown_inline(p, attachments) for p in parts)
 
     def render_markdown_cell(self, source: str, attachments: dict) -> str:
         for pat in COLAB_BADGE_RES:
             source = pat.sub("", source)
         lines = source.split("\n")
+        flags, fence_open = ri.fenced_lines(lines)
         out: list[str] = []
         prose: list[str] = []
-        fence_open: str | None = None
 
         def flush() -> None:
             if prose:
                 out.append(self.render_prose_with_code_spans("\n".join(prose), attachments))
                 prose.clear()
 
-        for line in lines:
-            stripped = line.lstrip()
-            fm = re.match(r"^(`{3,}|~{3,})", stripped)
-            if fence_open is None and fm:
+        for line, fenced in zip(lines, flags):
+            if fenced:
                 flush()
-                fence_open = fm.group(1)
                 out.append(line)
-            elif fence_open is not None:
-                out.append(line)
-                closing = stripped.strip()
-                if len(closing) >= len(fence_open) and set(closing) == {fence_open[0]}:
-                    fence_open = None
             else:
                 prose.append(line)
         flush()
@@ -488,29 +476,7 @@ class Renderer:
                 if code.strip():
                     blocks.append(fence(code, "python"))
                 blocks.extend(self.render_outputs(cell.get("outputs", [])))
-        return collapse_blank_lines("\n\n".join(blocks)).strip() + "\n"
-
-
-def collapse_blank_lines(text: str) -> str:
-    """Collapse runs of empty lines to one, outside fenced blocks only.
-
-    Code and output fences keep their content byte for byte."""
-    out: list[str] = []
-    fence_open: str | None = None
-    for line in text.split("\n"):
-        stripped = line.lstrip()
-        if fence_open is None:
-            fm = re.match(r"^(`{3,}|~{3,})", stripped)
-            if fm:
-                fence_open = fm.group(1)
-            elif line == "" and out and out[-1] == "":
-                continue
-        else:
-            closing = stripped.strip()
-            if len(closing) >= len(fence_open) and set(closing) == {fence_open[0]}:
-                fence_open = None
-        out.append(line)
-    return "\n".join(out)
+        return "\n\n".join(blocks).strip() + "\n"
 
 
 def inside(root: Path, path: Path) -> bool:
@@ -523,11 +489,8 @@ def inside(root: Path, path: Path) -> bool:
 
 def remove_first_h1(source: str) -> tuple[str, bool]:
     lines = source.split("\n")
-    in_fence = False
-    for i, line in enumerate(lines):
-        if re.match(r"^\s*(```|~~~)", line):
-            in_fence = not in_fence
-        if not in_fence and re.match(r"^\s{0,3}#\s+\S", line):
+    for i, (line, fenced) in enumerate(zip(lines, ri.fenced_lines(lines)[0])):
+        if not fenced and re.match(r"^\s{0,3}#\s+\S", line):
             del lines[i]
             return "\n".join(lines), True
     return source, False

@@ -30,7 +30,6 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
     env:
       BASE_REF: origin/${{ github.base_ref }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
     steps:
       - uses: actions/checkout@v4
@@ -56,12 +55,9 @@ jobs:
       - name: Validate index.toml
         run: python .docs/scripts/validate_index.py
 
-      - name: Lint notebooks whose file changed (strict)
+      # A notebook whose file changed, or whose index entry is new or changed docs or verify.
+      - name: Lint affected notebooks (strict)
         run: python .docs/scripts/lint_notebooks.py --changed-from "$BASE_REF"
-
-      - name: Lint report for notebooks whose index entry changed
-        if: always()
-        run: python .docs/scripts/lint_notebooks.py --entry-changed-from "$BASE_REF" --report-only
 
       - name: Lint report for all docs pages
         if: always()
@@ -70,7 +66,7 @@ jobs:
       - name: Render every docs page
         run: |
           mkdir -p _site
-          python .docs/scripts/sync_docs.py --docs-dir _site --source-sha "$HEAD_SHA"
+          python .docs/scripts/sync_docs.py --docs-dir _site
           node .docs/scripts/check_mdx.mjs _site/docs
 
       - name: Upload rendered pages
@@ -94,67 +90,9 @@ jobs:
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
   execute:
-    name: Run ${{ matrix.item.notebook }}
     needs: checks
     if: needs.checks.outputs.plan != '[]' && needs.checks.outputs.plan != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        item: ${{ fromJSON(needs.checks.outputs.plan) }}
-    env:
-      NOTEBOOK: ${{ matrix.item.notebook }}
-      # <section>-<slug> for a docs page, a unique name from the notebook path otherwise.
-      ARTIFACT: ${{ matrix.item.artifact }}
-      COMPOSE: ${{ matrix.item.compose }}
-      # Only the keys the notebook declares are set; the rest stay empty.
-      ANTHROPIC_API_KEY: ${{ contains(matrix.item.keys, 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
-      OPENAI_API_KEY: ${{ contains(matrix.item.keys, 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
-      COHERE_API_KEY: ${{ contains(matrix.item.keys, 'COHERE_API_KEY') && secrets.COHERE_API_KEY || '' }}
-      JINAAI_API_KEY: ${{ contains(matrix.item.keys, 'JINAAI_API_KEY') && secrets.JINAAI_API_KEY || '' }}
-      WEAVIATE_URL: ${{ contains(matrix.item.keys, 'WEAVIATE_URL') && secrets.WEAVIATE_URL || '' }}
-      WEAVIATE_API_KEY: ${{ contains(matrix.item.keys, 'WEAVIATE_API_KEY') && secrets.WEAVIATE_API_KEY || '' }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Start Weaviate
-        if: matrix.item.connection == 'local'
-        run: |
-          docker compose -f "$COMPOSE" up -d
-          for _ in $(seq 1 60); do
-            curl -fsS http://localhost:8080/v1/.well-known/ready && exit 0
-            sleep 5
-          done
-          docker compose -f "$COMPOSE" logs
-          exit 1
-
-      - name: Install runner
-        run: pip install -r .docs/requirements.txt
-
-      - name: Execute notebook
-        timeout-minutes: 35
-        run: python .docs/scripts/run_notebook.py "$NOTEBOOK" --out "run/$ARTIFACT"
-
-      # Runs even when the notebook run was cut short: redact the secret values, scan, and drop
-      # the executed notebook if anything is still found. Nothing is uploaded unless it succeeded.
-      - name: Redact executed notebook
-        id: redact
-        if: always()
-        run: python .docs/scripts/run_notebook.py --redact "run/$ARTIFACT"
-
-      - name: Upload executed notebook
-        if: always() && steps.redact.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: executed-${{ matrix.item.artifact }}
-          path: run/${{ matrix.item.artifact }}
-          if-no-files-found: ignore
-
-      - name: Stop Weaviate
-        if: always() && matrix.item.connection == 'local'
-        run: docker compose -f "$COMPOSE" down -v
+    uses: ./.github/workflows/run-notebooks.yml
+    with:
+      plan: ${{ needs.checks.outputs.plan }}
+    secrets: inherit

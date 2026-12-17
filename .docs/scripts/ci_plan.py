@@ -1,40 +1,33 @@
 """Plan which notebooks CI executes, and how. Prints a JSON list for a GitHub Actions matrix.
 
 Usage:
-  python .docs/scripts/ci_plan.py --changed-from REF   # verify = "ci" notebooks whose .ipynb file
-                                                       # changed since REF (index-only changes do not run)
-  python .docs/scripts/ci_plan.py --all-pages          # every docs = "page" notebook with verify = "ci"
+  python .docs/scripts/ci_plan.py --changed-from REF   # verify = "ci" notebooks affected since REF
+  python .docs/scripts/ci_plan.py --all-pages          # every verify = "ci" notebook
 
   --skip-keyed  drop items that need secrets (non-empty `keys`), for fork PRs where GitHub
                 withholds them. Prints one line per skipped notebook to stderr.
 
-Each item: {notebook, slug, section, artifact, keys, compose, connection}
-  artifact: a unique name for the run's artifacts and folder: "<section>-<slug>" for a docs page,
-    else "repo-<notebook path with separators as dashes>-<short hash of the path>".
+"Affected" is the same as for the strict lint: the .ipynb changed, or its index entry is new or
+changed its `docs` or `verify` value.
+
+Each item: {notebook, artifact, keys, connection, compose}
+  artifact: "<section>-<slug>", unique per page, names the run's folder and artifacts.
   connection: "local" (start `compose` first), "embedded" or "cloud" (no Docker needed).
-  compose: the notebook's own compose file if its folder has one, else a shared file
-  from weaviate-features/_docker/ (all on Weaviate 1.41.3).
+  compose: the notebook's own compose file if its folder has one, else the shared
+  weaviate-features/_docker/docker-compose-apis.yml (Weaviate 1.41.3).
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import re
 import sys
 from pathlib import Path
 
 import recipes_index as ri
-from lint_notebooks import changed_notebooks
 
-SHARED = "weaviate-features/_docker"
-DEFAULT_COMPOSE = f"{SHARED}/docker-compose-apis.yml"
+DEFAULT_COMPOSE = "weaviate-features/_docker/docker-compose-apis.yml"
 COMPOSE_NAMES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
-# Notebooks that need a shared compose file other than the default.
-COMPOSE_OVERRIDES = {
-    "weaviate-features/model-providers/transformers/hybrid_search_transformers.ipynb": f"{SHARED}/docker-compose-transformers.yml",
-}
 
 
 def connection(nb: dict) -> str:
@@ -49,8 +42,6 @@ def connection(nb: dict) -> str:
 
 
 def compose_for(notebook: str, root: Path) -> str:
-    if notebook in COMPOSE_OVERRIDES:
-        return COMPOSE_OVERRIDES[notebook]
     folder = (root / notebook).parent
     for name in COMPOSE_NAMES:
         if (folder / name).is_file():
@@ -58,29 +49,15 @@ def compose_for(notebook: str, root: Path) -> str:
     return DEFAULT_COMPOSE
 
 
-def artifact_name(entry: dict) -> str:
-    """A stable name for the artifacts of one notebook's run, unique across the index."""
-    if entry.get("docs") == "page":
-        return f"{entry['section']}-{entry['slug']}"
-    # Artifact names may not hold / \ : < > | * ? " or newlines. The hash keeps two paths that
-    # clean up to the same text apart.
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", entry["notebook"].removesuffix(".ipynb")).strip("-.")
-    digest = hashlib.sha1(entry["notebook"].encode("utf-8")).hexdigest()[:8]
-    return f"repo-{stem}-{digest}"
-
-
 def plan(entries: list[dict], root: Path) -> list[dict]:
     items = []
     for e in sorted(entries, key=lambda e: e["notebook"]):
-        nb = ri.read_notebook(root / e["notebook"])
-        conn = connection(nb)
+        conn = connection(ri.read_notebook(root / e["notebook"]))
         items.append(
             {
                 "notebook": e["notebook"],
-                "slug": e.get("slug", Path(e["notebook"]).stem),
-                "section": e.get("section", ""),
-                "artifact": artifact_name(e),
-                "keys": list(e.get("keys", [])),
+                "artifact": f"{e['section']}-{e['slug']}",
+                "keys": list(e["keys"]),
                 "connection": conn,
                 "compose": compose_for(e["notebook"], root) if conn == "local" else "",
             }
@@ -107,12 +84,10 @@ def main() -> int:
     args = parser.parse_args()
 
     root = ri.REPO_ROOT
-    ci_entries = [e for e in ri.entries(ri.load_index()) if e["verify"] == "ci"]
-    if args.all_pages:
-        selected = [e for e in ci_entries if e["docs"] == "page"]
-    else:
-        changed = set(changed_notebooks(args.changed_from, root))
-        selected = [e for e in ci_entries if e["notebook"] in changed]
+    selected = [e for e in ri.page_entries(ri.load_index()) if e["verify"] == "ci"]
+    if args.changed_from:
+        affected = set(ri.affected_notebooks(args.changed_from, root))
+        selected = [e for e in selected if e["notebook"] in affected]
     items = plan(selected, root)
     if args.skip_keyed:
         items, notices = skip_keyed(items)

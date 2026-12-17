@@ -10,17 +10,17 @@ Before you start: the tooling needs Python 3.11 or newer, Node.js 22 and `make`.
 
 1. Copy [`templates/recipe-template.ipynb`](./templates/recipe-template.ipynb) into the folder that fits the recipe, for example `weaviate-features/<feature>/`.
 2. Write the recipe. Run it top to bottom against Weaviate and keep the outputs.
-3. Add an entry for it in [`.docs/index.toml`](./.docs/index.toml). `python3 .docs/scripts/validate_index.py --suggest` prints a starter entry for every notebook that has none.
+3. If the docs should use it, add an entry for it in [`.docs/index.toml`](./.docs/index.toml). A recipe without an entry lives in this repo only.
 4. Check it locally:
 
    ```bash
-   make validate                                  # the index entry
+   make validate                                  # the index entries
    make lint                                      # the lint report for every notebook
    make preview NB=weaviate-features/x/x.ipynb    # render the docs page and compile it
    ```
 
-   `make preview` writes the page to `.docs/.preview/` and compiles it with the same MDX toolchain as the docs. Set `DOCS_DIR=<path to your weaviate/docs checkout>` to also write the page into a local docs checkout and look at it with `yarn start` there.
-5. Open the PR. CI validates the index, lints the notebooks you changed, renders every docs page, compiles it, and runs your notebook if it has `verify = "ci"`. The rendered pages are attached to the run as the `recipe-pages` artifact.
+   `make preview` writes the page to `.docs/.preview/` and compiles it with the same MDX toolchain as the docs.
+5. Open the PR. CI validates the index, lints the notebooks you changed or promoted, renders every docs page, compiles it, and runs your notebook if it has `verify = "ci"`. The rendered pages are attached to the run as the `recipe-pages` artifact.
 
 After the merge, a workflow opens or updates one pull request in `weaviate/docs` on the branch `recipes-sync`. A docs maintainer merges it by hand.
 
@@ -34,6 +34,11 @@ After the merge, a workflow opens or updates one pull request in `weaviate/docs`
 ## Code
 
 - Use the standard connection cell from the template: local Docker or Weaviate Cloud, chosen by environment variables. Use Embedded Weaviate only when the recipe is about Embedded.
+- A `ci` recipe's connection cell prints the line from the template, whatever it connects to. CI reads the Weaviate version for the "tested with" banner from it, and the run fails without it. (CI)
+
+  ```python
+  print(f"Connected: {client.is_ready()}, Weaviate {client.get_meta()['version']}")
+  ```
 - Read every key from environment variables or Colab secrets. No key, URL with a token or account ID in code or in outputs. (CI)
 - Write a placeholder as `<your-api-key>` or as the env var name (`OPENAI_API_KEY`). A provider-shaped placeholder such as `sk-xxxx...` fails the secret check. (CI)
 - Use current APIs only. These are banned: `weaviate.Client(`, `connect_to_wcs`, `Configure.Vectorizer`, the v3 query builders (`client.query.get`, `.with_near_text` and friends) and retired model names such as `gpt-3.5`, `text-davinci`, `claude-2` and `claude-3-`. (CI)
@@ -43,7 +48,7 @@ After the merge, a workflow opens or updates one pull request in `weaviate/docs`
 
 ## Keys and CI
 
-A recipe with `verify = "ci"` runs in CI on every PR that changes its notebook file and, if it is a docs page, every week. A PR from a fork does not run recipes that need keys, because GitHub does not pass secrets to it. CI can only give it these keys, and only the ones its entry lists in `keys`:
+A recipe with `verify = "ci"` runs in CI on every PR that changes its notebook file or promotes it, and every week. A PR from a fork does not run recipes that need keys, because GitHub does not pass secrets to it. CI can only give it these keys, and only the ones its entry lists in `keys`:
 
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `COHERE_API_KEY`, `JINAAI_API_KEY`, `WEAVIATE_URL`, `WEAVIATE_API_KEY`
 
@@ -58,30 +63,28 @@ CI runs local recipes against Weaviate 1.41.3 with the shared compose files in `
 
 ## Metadata: `.docs/index.toml`
 
-Every notebook in the repo has one `[[recipe]]` entry. `make validate` fails when a notebook has no entry or an entry points at a missing file, so update the entry in the same PR when you move or rename a notebook. (CI)
+The index lists only the recipes the docs use. A notebook without an entry is not in the docs. `make validate` fails when an entry points at a missing file, so update the entry in the same PR when you move or rename a notebook. (CI)
 
 | Field | Required | Values |
 |---|---|---|
 | `notebook` | always | Path from the repo root |
 | `title` | always | Outcome-first title |
-| `docs` | no | `page`, `link-ready` or `repo-only` (the default) |
+| `docs` | always | `page` or `link-ready` |
 | `description` | pages | One sentence |
 | `section` | pages | `weaviate` or `query-agent` |
 | `slug` | pages | The page URL, unique per section. Keep it stable |
 | `group` | pages | `search`, `rag`, `agents`, `ingest`, `operate` or `evaluate` |
 | `tags` | no | List of strings |
-| `verify` | no | `ci` or `manual` (the default) |
+| `verify` | no | `ci` (pages only) or `manual` (the default) |
 | `keys` | no | Environment variables the notebook reads. For `ci`, only the CI keys above |
-| `min_weaviate` | no | For example `"1.41.0"` |
 | `owner` | no | GitHub handle of the maintainer, without `@` |
 
 The `docs` value decides what the docs show:
 
 - `page`: the recipe is a page in the docs, generated from the notebook. Pages need `description`, `section`, `slug` and `group`.
 - `link-ready`: the recipe is good enough to link from the docs later. Nothing renders yet.
-- `repo-only`: the recipe lives in this repo and the docs do not mention it.
 
-To put a recipe in the docs, set `docs = "page"` and fill in the page fields. To take it out, set `docs` back to `repo-only`. The sync deletes the page and redirects its URL to the notebook on GitHub. Changing a `slug` redirects the old URL to the new page.
+To put a recipe in the docs, add an entry with `docs = "page"` and the page fields. To take it out, delete its entry. The sync deletes the page and redirects its URL to the notebook on GitHub. Changing a `slug` redirects the old URL to the new page.
 
 ## Rendering
 
