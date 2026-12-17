@@ -184,5 +184,5 @@ jobs:
             docs/query-agent/recipes
             static/img/recipes
             src/data/recipes.json
-            src/data/recipes-redirects.json
+            netlify.toml
           delete-branch: true

@@ -1,4 +1,5 @@
 import json
+import tomllib
 
 import pytest
 from conftest import git, md, page_entry, write_nb
@@ -20,6 +21,11 @@ def two(**kw):
 
 def read_json(docs, name):
     return json.loads((docs / "src/data" / name).read_text())
+
+
+def redirects(docs):
+    data = tomllib.loads((docs / "netlify.toml").read_text())
+    return [(r["from"], r["to"], r["status"]) for r in data.get("redirects", [])]
 
 
 def files(docs):
@@ -49,7 +55,7 @@ def test_fresh_sync_writes_page_images_catalogue(git_repo, docs):
         "colab_url": f"https://colab.research.google.com/github/weaviate/recipes/blob/{sha}/feat/one.ipynb",
         "source_sha": sha, "tested": None,
     }]
-    assert not (docs / "src/data/recipes-redirects.json").exists()
+    assert not (docs / "netlify.toml").exists()
 
 
 def test_second_run_changes_no_file(git_repo, docs):
@@ -81,16 +87,13 @@ def test_other_hand_written_pages_are_untouched(git_repo, docs):
     assert other.read_text() == "Hand written.\n"
 
 
-def test_removal_deletes_page_and_images_and_redirects_to_github(git_repo, docs):
+def test_removal_deletes_page_and_images_and_redirects_to_the_pinned_notebook(git_repo, docs):
     sync(docs, index(page_entry()), {}, git_repo)
     sync(docs, index(), {}, git_repo)
     assert not (docs / PAGE).exists() and not (docs / "static/img/recipes/weaviate/one").exists()
     assert read_json(docs, "recipes.json") == []
-    rule = {"from": "/weaviate/recipes/one", "to": f"{GITHUB}/main/feat/one.ipynb",
-            "notebook": "feat/one.ipynb", "sha": sha_of(git_repo)}
-    assert read_json(docs, "recipes-redirects.json") == [rule]
-    sync(docs, index(), {}, git_repo)
-    assert read_json(docs, "recipes-redirects.json") == [rule]
+    rule = ("/weaviate/recipes/one", f"{GITHUB}/{sha_of(git_repo)}/feat/one.ipynb", 301)
+    assert redirects(docs) == [rule]
 
 
 def test_old_generated_md_page_is_removed(git_repo, docs):
@@ -101,56 +104,50 @@ def test_old_generated_md_page_is_removed(git_repo, docs):
     assert not old.exists() and (docs / PAGE).is_file()
 
 
-def test_rename_twice_then_remove(git_repo, docs):
+def test_slug_change_redirects_to_the_new_page(git_repo, docs):
     sync(docs, index(page_entry()), {}, git_repo)
     sync(docs, index(page_entry(slug="one-b")), {}, git_repo)
-    sync(docs, index(page_entry(slug="one-c")), {}, git_repo)
-    rules = read_json(docs, "recipes-redirects.json")
-    assert [(r["from"], r["to"]) for r in rules] == [
-        ("/weaviate/recipes/one", "/weaviate/recipes/one-c"),
-        ("/weaviate/recipes/one-b", "/weaviate/recipes/one-c"),
-    ]
+    assert redirects(docs) == [("/weaviate/recipes/one", "/weaviate/recipes/one-b", 301)]
+
+
+def test_existing_from_is_not_duplicated(git_repo, docs):
+    sync(docs, index(page_entry()), {}, git_repo)
+    # Other spacing, quotes and key order than the sync writes, so only a TOML parse finds it.
+    toml = "[[redirects]]\n  status=302\n  from='/weaviate/recipes/one'\n  to='/elsewhere'\n"
+    (docs / "netlify.toml").write_text(toml)
     sync(docs, index(), {}, git_repo)
-    rules = read_json(docs, "recipes-redirects.json")
-    assert [r["from"] for r in rules] == ["/weaviate/recipes/one", "/weaviate/recipes/one-b", "/weaviate/recipes/one-c"]
-    assert {r["to"] for r in rules} == {f"{GITHUB}/main/feat/one.ipynb"}
+    assert (docs / "netlify.toml").read_text() == toml
 
 
-def test_redirect_follows_its_notebook_when_another_takes_the_page(git_repo, docs):
+@pytest.mark.parametrize("tail", ["status = 302\n", "status = 302", "status = 302\n\n\n"])
+def test_existing_netlify_toml_is_kept_byte_for_byte(git_repo, docs, tail):
     sync(docs, index(page_entry()), {}, git_repo)
-    sync(docs, index(page_entry(slug="two")), {}, git_repo)
-    sync(docs, index(page_entry(slug="three"), page_entry(notebook="feat/two.ipynb", slug="two", title="Two")),
-         {}, git_repo)
-    rules = read_json(docs, "recipes-redirects.json")
-    assert [(r["from"], r["to"]) for r in rules] == [("/weaviate/recipes/one", "/weaviate/recipes/three")]
-
-
-def test_redirect_keeps_its_page_when_the_notebook_file_is_renamed(git_repo, docs):
-    sync(docs, index(page_entry()), {}, git_repo)
-    sync(docs, index(page_entry(slug="one-b")), {}, git_repo)
-    sync(docs, index(page_entry(notebook="feat/two.ipynb", slug="one-b")), {}, git_repo)
-    rules = read_json(docs, "recipes-redirects.json")
-    assert [(r["from"], r["to"]) for r in rules] == [("/weaviate/recipes/one", "/weaviate/recipes/one-b")]
-
-
-def test_deleted_notebook_redirects_to_its_pinned_commit(git_repo, docs):
-    sync(docs, index(page_entry(), two()), {}, git_repo)
-    sync(docs, index(page_entry(slug="one-b"), two()), {}, git_repo)
-    (git_repo / "feat/one.ipynb").unlink()
-    sync(docs, index(two()), {}, git_repo)
-    pinned = f"{GITHUB}/{sha_of(git_repo)}/feat/one.ipynb"
-    assert [r["to"] for r in read_json(docs, "recipes-redirects.json")] == [pinned, pinned]
-
-
-def test_repromoted_page_drops_its_redirect_and_keeps_hand_written_rules(git_repo, docs):
-    hand_rule = {"from": "/query-agent/recipes/old-vs", "to": "/query-agent/recipes/gone"}
-    (docs / "src/data").mkdir(parents=True)
-    (docs / "src/data/recipes-redirects.json").write_text(json.dumps([hand_rule]))
-    sync(docs, index(page_entry()), {}, git_repo)
+    before = ('[build]\n  publish = "build"  # comment\n\n## Last rule\n'
+              '[[redirects]]\nfrom = "/e/*"\nto   = "/errors"\n' + tail).encode()
+    (docs / "netlify.toml").write_bytes(before)
     sync(docs, index(), {}, git_repo)
-    assert len(read_json(docs, "recipes-redirects.json")) == 2
+    after = (docs / "netlify.toml").read_bytes()
+    assert after.startswith(before) and after.endswith(b"301\n")
+    assert redirects(docs) == [("/e/*", "/errors", 302),
+                               ("/weaviate/recipes/one", f"{GITHUB}/{sha_of(git_repo)}/feat/one.ipynb", 301)]
+
+
+def test_no_removal_leaves_netlify_toml_untouched(git_repo, docs):
+    toml = docs / "netlify.toml"
+    toml.write_text("# hand written\n")
+    stat = toml.stat()
     sync(docs, index(page_entry()), {}, git_repo)
-    assert read_json(docs, "recipes-redirects.json") == [hand_rule]
+    sync(docs, index(page_entry()), {}, git_repo)
+    assert toml.read_text() == "# hand written\n" and toml.stat().st_mtime_ns == stat.st_mtime_ns
+
+
+def test_unparsable_netlify_toml_is_refused_before_anything_changes(git_repo, docs):
+    sync(docs, index(page_entry()), {}, git_repo)
+    (docs / "netlify.toml").write_text("[[redirects]\n")
+    before = files(docs)
+    with pytest.raises(SyncError, match="netlify.toml does not parse"):
+        sync(docs, index(), {}, git_repo)
+    assert files(docs) == before
 
 
 def test_tested_stamp_is_kept_only_for_the_same_notebook_commit(git_repo, docs):

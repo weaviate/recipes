@@ -15,11 +15,11 @@ python3 .docs/scripts/sync_docs.py --docs-dir <path to your weaviate/docs checko
 - Pages under `docs/<section>/recipes/` that start with the marker `{/* Generated from weaviate/recipes@<sha> <notebook>. Do not edit here: edit the notebook. */}`
 - Everything under `static/img/recipes/`
 - `src/data/recipes.json`, the catalogue the docs components read
-- The rules it writes in `src/data/recipes-redirects.json`
+- Redirect rules it appends to the end of `netlify.toml`
 
 Each run deletes the generated pages and images and writes them fresh. Each page is pinned to the last commit that changed its notebook, so a page only changes when its notebook does. Pages without the marker are never touched. If a hand-written file sits where a generated page goes, the sync stops before it changes anything.
 
-When a page goes away, the sync adds the redirect `{from, to, notebook, sha}`. Its `to` is the notebook's new page if it has one, else the page it already points to while that page exists (the notebook file was renamed), else the notebook on GitHub: on `main` while the file exists, else at the pinned commit. Each sync recomputes `to` and drops a rule whose page is back. Rules with only `from` and `to` are kept as they are.
+When a page goes away, the sync appends a 301 rule for its URL to `netlify.toml`. The target is the notebook's new page if it has one, else the notebook on GitHub at the commit in the page's marker, so the link works after the notebook is deleted. A URL that already has a rule is skipped. The sync never edits or removes a rule. Rules are not forced, so a page that comes back is served instead of its rule. To change a target, edit the rule in the docs repo.
 
 `tested` in `recipes.json` is `{weaviate, client, date}` from `--tested-json`: the weekly CI run for `verify = "ci"` pages, or a release hand-check for `verify = "manual"` pages. Without a new value, a page keeps its old one only while its notebook commit is the same. The sync workflow starts from the `recipes.json` of the open sync PR, so values that are not merged yet are kept.
 

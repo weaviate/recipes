@@ -5,7 +5,8 @@ Usage: python .docs/scripts/sync_docs.py --docs-dir PATH [--tested-json FILE]
 What the sync owns in the docs checkout, and nothing else:
   - pages under docs/<section>/recipes/ that carry the "Generated from weaviate/recipes" marker
   - everything under static/img/recipes/
-  - src/data/recipes.json and src/data/recipes-redirects.json
+  - src/data/recipes.json
+  - redirect rules appended to the end of netlify.toml
 
 Each run deletes the generated pages and images and writes them fresh. How pages, `tested`
 values and redirects are kept: .docs/README.md ("What the sync owns in the docs repo").
@@ -18,6 +19,7 @@ import json
 import re
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import recipes_index as ri
@@ -27,7 +29,7 @@ from validate_index import validate
 MARKER_RE = re.compile(r"\{/\* " + re.escape(MARKER_PREFIX) + r"(?P<sha>\S+) (?P<notebook>\S+?)\. Do not edit here")
 PAGE_EXTS = (".mdx", ".md")
 RECIPES_JSON = "src/data/recipes.json"
-REDIRECTS_JSON = "src/data/recipes-redirects.json"
+NETLIFY_TOML = "netlify.toml"
 IMAGES_DIR = "static/img/recipes"
 TESTED_FIELDS = {"weaviate", "client", "date"}
 CATALOGUE_FIELDS = ("slug", "section", "title", "description", "group", "tags", "verify", "notebook")
@@ -73,6 +75,7 @@ def sync(docs: Path, index: dict, tested: dict, root: Path = ri.REPO_ROOT) -> in
     converted = [convert_notebook(e, root, shas[e["notebook"]]) for e in pages]
 
     # Check everything before deleting anything.
+    redirected = existing_redirects(docs / NETLIFY_TOML)
     generated = {}  # existing generated page -> its marker
     for s in ri.SECTIONS:
         for f in sorted((docs / "docs" / s / "recipes").glob("*.md*")):
@@ -112,29 +115,40 @@ def sync(docs: Path, index: dict, tested: dict, root: Path = ri.REPO_ROOT) -> in
             "tested": tested.get(key, prev.get("tested") if prev.get("source_sha") == sha else None),
         })
     write_json(docs / RECIPES_JSON, catalogue)
-    update_redirects(docs / REDIRECTS_JSON, live, removed, root)
+    append_redirects(docs / NETLIFY_TOML, redirected, live, removed)
     return len(pages)
 
 
-def update_redirects(path: Path, live: dict, removed: dict, root: Path) -> None:
-    rules = {r["from"]: r for r in load_json(path)}
-    for src, m in removed.items():
-        rules[src] = {"from": src, "to": None, "notebook": m.group("notebook"), "sha": m.group("sha")}
+def existing_redirects(path: Path) -> set:
+    """The `from` of every redirect in netlify.toml."""
+    if not path.is_file():
+        return set()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        raise SyncError(f"{path.name} does not parse: {exc}") from exc
+    return {r.get("from") for r in data.get("redirects", [])}
+
+
+def append_redirects(path: Path, redirected: set, live: dict, removed: dict) -> None:
+    """Append a 301 for each removed page to netlify.toml. Existing text is never changed.
+
+    The target is the notebook's new page, else the notebook on GitHub at the page's commit.
+    Rules are not forced, so a page that exists again wins over its rule.
+    """
     page_of = {nb: page for page, nb in live.items()}
-    out = []
-    for r in rules.values():
-        if r["from"] in live:
-            continue  # the page exists again
-        nb = r.get("notebook")
-        # The notebook's page first. A live `to` is kept for a renamed notebook file.
-        if nb in page_of:
-            r["to"] = page_of[nb]
-        elif nb and r.get("to") not in live:
-            ref = "main" if (root / nb).is_file() else r["sha"]
-            r["to"] = github_url(nb, ref)
-        out.append(r)
-    if out or path.is_file():
-        write_json(path, out)
+    blocks = []
+    for src, m in removed.items():
+        if src in redirected:
+            continue
+        nb = m.group("notebook")
+        to = page_of.get(nb) or github_url(nb, m.group("sha"))
+        blocks.append(f"\n[[redirects]]\nfrom = {json.dumps(src)}\nto   = {json.dumps(to)}\nstatus = 301\n")
+    if not blocks:
+        return
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    with path.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(("\n" if text and not text.endswith("\n") else "") + "".join(blocks))
 
 
 def main() -> int:
