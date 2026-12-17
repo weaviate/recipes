@@ -34,15 +34,10 @@ jobs:
       NOTEBOOK: ${{ matrix.item.notebook }}
       ARTIFACT: ${{ matrix.item.artifact }}
       COMPOSE: ${{ matrix.item.compose }}
-      # Only the keys the notebook declares are set. The rest stay empty.
-      ANTHROPIC_API_KEY: ${{ contains(matrix.item.keys, 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
-      OPENAI_API_KEY: ${{ contains(matrix.item.keys, 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
-      COHERE_API_KEY: ${{ contains(matrix.item.keys, 'COHERE_API_KEY') && secrets.COHERE_API_KEY || '' }}
-      JINAAI_API_KEY: ${{ contains(matrix.item.keys, 'JINAAI_API_KEY') && secrets.JINAAI_API_KEY || '' }}
-      WEAVIATE_URL: ${{ contains(matrix.item.keys, 'WEAVIATE_URL') && secrets.WEAVIATE_URL || '' }}
-      WEAVIATE_API_KEY: ${{ contains(matrix.item.keys, 'WEAVIATE_API_KEY') && secrets.WEAVIATE_API_KEY || '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -63,6 +58,14 @@ jobs:
 
       - name: Execute notebook
         timeout-minutes: 35
+        # Only the keys the notebook declares are set, and only in this step.
+        env:
+          ANTHROPIC_API_KEY: ${{ contains(matrix.item.keys, 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ contains(matrix.item.keys, 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
+          COHERE_API_KEY: ${{ contains(matrix.item.keys, 'COHERE_API_KEY') && secrets.COHERE_API_KEY || '' }}
+          JINAAI_API_KEY: ${{ contains(matrix.item.keys, 'JINAAI_API_KEY') && secrets.JINAAI_API_KEY || '' }}
+          WEAVIATE_URL: ${{ contains(matrix.item.keys, 'WEAVIATE_URL') && secrets.WEAVIATE_URL || '' }}
+          WEAVIATE_API_KEY: ${{ contains(matrix.item.keys, 'WEAVIATE_API_KEY') && secrets.WEAVIATE_API_KEY || '' }}
         run: python .docs/scripts/run_notebook.py "$NOTEBOOK" --out "run/$ARTIFACT"
 
       - name: Upload result
