@@ -93,6 +93,9 @@ def validate(index: dict, root: Path) -> list[str]:
             if problem:
                 err(f"`slug` {e['slug']!r} {problem}")
 
+        if "colab" in e and not isinstance(e["colab"], bool):
+            err(f"`colab` must be true or false, got {e['colab']!r}")
+
         for field in ("tags", "keys"):
             if field in e and (not isinstance(e[field], list) or not all(isinstance(x, str) and x for x in e[field])):
                 err(f"`{field}` must be a list of strings")

@@ -28,7 +28,7 @@ DOCS_VALUES = ("page", "link-ready")
 SECTIONS = ("weaviate", "query-agent")
 GROUPS = ("search", "rag", "agents", "ingest", "operate", "evaluate")
 VERIFY_VALUES = ("ci", "manual")
-FIELDS = ("notebook", "title", "description", "docs", "section", "slug", "group", "tags", "verify", "keys")
+FIELDS = ("notebook", "title", "description", "docs", "section", "slug", "group", "tags", "verify", "keys", "colab")
 PAGE_REQUIRED = ("description", "section", "slug", "group")
 
 # Secrets the CI workflows can pass to a notebook. A ci notebook may only declare these.
@@ -66,6 +66,7 @@ def entries(index: dict) -> list[dict]:
         e.setdefault("verify", "manual")
         e.setdefault("tags", [])
         e.setdefault("keys", [])
+        e.setdefault("colab", True)
         out.append(e)
     return out
 

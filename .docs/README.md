@@ -21,6 +21,8 @@ Each run deletes the generated pages and images and writes them fresh. A page's 
 
 When a page goes away, the sync appends a 301 rule for its URL to `netlify.toml`. The target is the notebook's new page if it has one, else the notebook on GitHub at the commit in the page's marker, so the link works after the notebook is deleted. A URL that already has a rule is skipped. The sync never edits or removes a rule. Rules are not forced, so a page that comes back is served instead of its rule. To change a target, edit the rule in the docs repo.
 
+`colab` in `recipes.json` is the entry's `colab` value from `index.toml`, `true` unless the entry sets `false`. The docs hide the Open in Colab button of a page whose value is `false`.
+
 `tested` in `recipes.json` is `{weaviate, client, date}` from `--tested-json`. The sync workflow builds that file on its weekly or manual run: it runs every `verify = "ci"` page and passes the results of the ones that passed, unless `main` moved during the run. No workflow produces a value for `verify = "manual"` pages. Without a new value, a page keeps its old one only while its notebook commit is the same. The sync workflow starts from the `recipes.json` of the open sync PR, so values that are not merged yet are kept.
 
 ## How the converter renders a notebook

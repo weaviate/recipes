@@ -50,12 +50,17 @@ def test_fresh_sync_writes_page_images_catalogue(git_repo, docs):
     assert (docs / "static/img/recipes/weaviate/one/diagram.png").is_file()
     assert read_json(docs, "recipes.json") == [{
         "slug": "one", "section": "weaviate", "title": "One recipe", "description": "Does one thing.",
-        "group": "search", "tags": ["Search"], "verify": "ci", "notebook": "feat/one.ipynb",
+        "group": "search", "tags": ["Search"], "verify": "ci", "notebook": "feat/one.ipynb", "colab": True,
         "github_url": f"{GITHUB}/{sha}/feat/one.ipynb",
         "colab_url": f"https://colab.research.google.com/github/weaviate/recipes/blob/{sha}/feat/one.ipynb",
         "source_sha": sha, "tested": None,
     }]
     assert not (docs / "netlify.toml").exists()
+
+
+def test_colab_flag_goes_into_the_catalogue(git_repo, docs):
+    sync(docs, index(page_entry(colab=False), two()), {}, git_repo)
+    assert {r["slug"]: r["colab"] for r in read_json(docs, "recipes.json")} == {"one": False, "two": True}
 
 
 def test_second_run_changes_no_file(git_repo, docs):

@@ -1,0 +1,25 @@
+# Weaviate with the text2vec-transformers module and a local inference container.
+# The container runs sentence-transformers/multi-qa-MiniLM-L6-cos-v1 on the CPU.
+# This file is for hybrid_search_transformers.ipynb. The other notebooks in this folder describe their own setup.
+services:
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:1.41.3
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    ports: ["8080:8080", "50051:50051"]
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      CLUSTER_HOSTNAME: "node1"
+      ENABLE_MODULES: "text2vec-transformers"
+      TRANSFORMERS_INFERENCE_API: "http://text2vec-transformers:8080"
+    volumes:
+      - weaviate-data:/var/lib/weaviate
+    depends_on:
+      - text2vec-transformers
+  text2vec-transformers:
+    image: cr.weaviate.io/semitechnologies/transformers-inference:sentence-transformers-multi-qa-MiniLM-L6-cos-v1
+    environment:
+      ENABLE_CUDA: "0"
+
+volumes:
+  weaviate-data:

@@ -32,7 +32,7 @@ RECIPES_JSON = "src/data/recipes.json"
 NETLIFY_TOML = "netlify.toml"
 IMAGES_DIR = "static/img/recipes"
 TESTED_FIELDS = {"weaviate", "client", "date"}
-CATALOGUE_FIELDS = ("slug", "section", "title", "description", "group", "tags", "verify", "notebook")
+CATALOGUE_FIELDS = ("slug", "section", "title", "description", "group", "tags", "verify", "notebook", "colab")
 
 
 class SyncError(Exception):

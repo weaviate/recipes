@@ -45,6 +45,13 @@ def test_bad_values_and_unknown_fields(repo):
     assert any("unknown field `min_weaviate`" in x for x in errors)
 
 
+def test_colab_must_be_a_boolean(repo):
+    assert validate({"recipe": [page_entry(colab=False), link_ready("feat/two.ipynb") | {"colab": True}]}, repo) == []
+    for bad in ("false", 0, 1):
+        errors = validate({"recipe": [page_entry(colab=bad)]}, repo)
+        assert any("`colab` must be true or false" in x for x in errors), bad
+
+
 def test_duplicate_slug_in_section(repo):
     errors = validate({"recipe": [page_entry(), page_entry(notebook="feat/two.ipynb")]}, repo)
     assert any("already used in section" in x for x in errors)

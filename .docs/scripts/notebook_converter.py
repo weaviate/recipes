@@ -441,7 +441,12 @@ class Renderer:
                 continue
             flush_stream()
             if otype == "error":
-                blocks.append(self.render_output_text(f"{o.get('ename', 'Error')}: {o.get('evalue', '')}"))
+                # Show "name: value", or whichever part is set. An error with neither (a stale IDE
+                # kernel error) renders nothing.
+                ename, evalue = o.get("ename") or "", o.get("evalue") or ""
+                text = f"{ename}: {evalue}" if ename and evalue else ename or evalue
+                if text:
+                    blocks.append(self.render_output_text(text))
                 continue
             data = o.get("data", {})
             if "application/vnd.jupyter.widget-view+json" in data:

@@ -15,6 +15,8 @@ tags = ["Hybrid search", "Transformers", "Local models"]
 # manual: it needs the text2vec-transformers model container, which CI does not start.
 verify = "manual"
 keys = []
+# colab = false: it needs the Docker Compose stack in its folder (Weaviate and the model container).
+colab = false
 
 [[recipe]]
 notebook = "weaviate-features/filter-strategies/filter-strategies.ipynb"
@@ -94,6 +96,8 @@ group = "ingest"
 tags = ["Batch import", "Ingestion"]
 verify = "ci"
 keys = []
+# colab = false: it connects to Weaviate running locally in Docker.
+colab = false
 
 # --- Docs pages: Operate ---
 
@@ -109,6 +113,8 @@ tags = ["Named vectors", "Migration", "Ollama"]
 # manual: it needs Ollama on the host with all-minilm and nomic-embed-text, which CI does not provide.
 verify = "manual"
 keys = []
+# colab = false: it needs the Docker Compose stack in its folder and Ollama on the same machine.
+colab = false
 
 [[recipe]]
 notebook = "weaviate-features/quantization/rotational-quantization-rq4.ipynb"
@@ -133,6 +139,8 @@ group = "operate"
 tags = ["RBAC", "Security"]
 verify = "ci"
 keys = []
+# colab = false: it needs the Docker Compose stack in its folder (RBAC and database users on).
+colab = false
 
 [[recipe]]
 notebook = "weaviate-features/multi-tenancy/multi-tenancy-automatic-tenant-creation.ipynb"
@@ -157,6 +165,8 @@ group = "operate"
 tags = ["Time-to-live", "Data lifecycle"]
 verify = "ci"
 keys = []
+# colab = false: it needs the Docker Compose stack in its folder (the TTL sweep schedule).
+colab = false
 
 # --- Ready to link from the docs later (renders nothing yet) ---
 

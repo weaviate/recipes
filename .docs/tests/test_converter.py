@@ -119,6 +119,24 @@ def test_outputs_cleaned(repo):
     assert "\x1b" not in page.mdx
 
 
+def test_error_outputs(repo):
+    page = render(repo, [
+        code("query = 'x'", [{"output_type": "error", "ename": "", "evalue": "", "traceback": ["requires the ipykernel package"]}]),
+        code("1 / 0", [{"output_type": "error", "ename": "ZeroDivisionError", "evalue": "division by zero", "traceback": []}]),
+        code("fail_a()", [{"output_type": "error", "ename": "", "evalue": "only the value", "traceback": []}]),
+        code("fail_b()", [{"output_type": "error", "ename": "KeyboardInterrupt", "evalue": "", "traceback": []}]),
+    ])
+    body = page.mdx.split("<RecipeHeader", 1)[1]
+    # The nameless error renders no block, so the first code block is followed by the second one.
+    assert "```python\nquery = 'x'\n```\n\n```python\n1 / 0\n```" in body
+    assert '```text title="Output"\nZeroDivisionError: division by zero\n```' in body
+    assert "ipykernel" not in body
+    # With only one part set, that part renders alone, with no stray colon.
+    assert '```text title="Output"\nonly the value\n```' in body
+    assert '```text title="Output"\nKeyboardInterrupt\n```' in body
+    assert ": only the value" not in body and "KeyboardInterrupt:" not in body
+
+
 def test_deterministic(repo):
     a = convert_notebook(page_entry(), repo, SHA)
     b = convert_notebook(page_entry(), repo, SHA)

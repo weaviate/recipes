@@ -6,7 +6,7 @@ This guide is the recipe contract. CI checks the rules marked (CI).
 
 ## Ship a recipe in one PR
 
-Before you start: the tooling needs Python 3.11 or newer, Node.js 22 and `make`. The notebooks themselves run on Python 3.10 or newer. Install the tooling with `pip install -r .docs/requirements.txt`. `make preview` installs its Node packages into `.docs/node_modules` on first use.
+Before you start: the tooling needs Python 3.11 or newer, Node.js 22 and `make`. The notebooks themselves run on Python 3.10 or newer, except those that pin `weaviate-client` 4.25.0 or later, which needs Python 3.11. CI runs them on Python 3.12. Install the tooling with `pip install -r .docs/requirements.txt`. `make preview` installs its Node packages into `.docs/node_modules` on first use.
 
 1. Copy [`templates/recipe-template.ipynb`](./templates/recipe-template.ipynb) into the folder that fits the recipe, for example `weaviate-features/<feature>/`.
 2. Write the recipe. Run it top to bottom against Weaviate and keep the outputs.
@@ -82,13 +82,14 @@ The index lists only the recipes the docs use. A notebook without an entry is no
 | `tags` | no | List of strings |
 | `verify` | no | `ci` (pages only) or `manual` (the default) |
 | `keys` | no | Environment variables the notebook reads. For `ci`, only the CI keys above |
+| `colab` | no | `true` (the default) or `false`. Set `false` when the notebook needs a local stack that Colab cannot provide, such as the Docker Compose file in its folder. The docs page then shows no Open in Colab button |
 
 The `docs` value decides what the docs show:
 
 - `page`: the recipe is a page in the docs, generated from the notebook. Pages need `description`, `section`, `slug` and `group`.
 - `link-ready`: the recipe is good enough to link from the docs later. Nothing renders yet.
 
-To put a recipe in the docs, add an entry with `docs = "page"` and the page fields. To take it out, delete its entry. The sync deletes the page and redirects its URL to the notebook on GitHub. Changing a `slug` redirects the old URL to the new page.
+To put a recipe in the docs, add an entry with `docs = "page"` and the page fields. To take it out, delete its entry. The sync deletes the page and redirects its URL to the notebook on GitHub. Changing a `slug` redirects the old URL to the new page. The Query Agent get-started page is listed by id in the docs sidebar, so changing its slug also needs a matching edit to `sidebars.js` in `weaviate/docs`.
 
 ## Rendering
 
