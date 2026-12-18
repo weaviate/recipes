@@ -1,10 +1,15 @@
 import base64
+import shutil
+import subprocess
+from pathlib import Path
 
+import pytest
 from conftest import PNG, code, md, page_entry, write_nb
 
 from notebook_converter import MARKER_PREFIX, convert_notebook, escape_text
 
 SHA = "a" * 40
+CHECK_MDX = Path(__file__).resolve().parents[1] / "scripts" / "check_mdx.mjs"
 
 
 def render(repo, cells, **kw):
@@ -193,3 +198,41 @@ def test_attribute_values_are_jsx_strings(repo):
     body = page.mdx.split("<RecipeHeader", 1)[1]
     assert '<a title="Say &quot;hello&quot;" href="https://weaviate.io">hi</a>' in body
     assert '<div title="C:\\path\\to">x</div>' in body
+
+
+MDX_CASES = {
+    "void-closing-tags": '<img src="https://example.com/a.png"></img>\n\n<video controls><source src="https://example.com/a.mp4"></source></video>'
+                         '\n\nline one</br>line two',
+    "inline-pair-across-blank-line": "<b>bold\n\nstill bold?</b> and {x}",
+    "inline-pair-across-list-items": "- <b>first\n- second</b>",
+    "flow-open-inline-close": "<div>\ntext</div> and {x}",
+    "inline-open-flow-close": "<div>text and {x}\n</div>",
+    "details-around-a-fence": "<details>\n  <summary>Show the code</summary>\n\n```python\nx = {'a': 1}\n```\n\n</details>",
+    "backticks-with-backtick-info-string": "```inline``` is code, and {x} is not",
+    "comment-markers-in-code-spans-around-a-fence":
+        "Use `<!--` to open a comment.\n\n```html\n<p>{x}</p>\n```\n\nand `-->` to close it.",
+    "comment-in-one-code-span": "Write `<!-- x -->` for a comment.",
+    "comment-around-a-fence": "<!-- start\n\n```python\nx = {'a': 1}\n```\n\nend -->",
+}
+
+
+@pytest.mark.parametrize("case", MDX_CASES)
+def test_markdown_compiles_with_mdx(repo, tmp_path, case):
+    if shutil.which("node") is None or not (CHECK_MDX.parent.parent / "node_modules" / "@mdx-js" / "mdx").is_dir():
+        pytest.skip("node or the .docs node_modules (make node-deps) are missing")
+    page = render(repo, [md(MDX_CASES[case])])
+    (tmp_path / f"{case}.mdx").write_text(page.mdx, encoding="utf-8")
+    proc = subprocess.run(["node", str(CHECK_MDX), str(tmp_path / f"{case}.mdx")], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    if case == "void-closing-tags":
+        assert "line one<br />line two" in page.mdx and "</img>" not in page.mdx and "</source>" not in page.mdx
+    if case == "details-around-a-fence":
+        assert "<details>" in page.mdx and "&lt;details" not in page.mdx
+    if case == "backticks-with-backtick-info-string":
+        assert "```inline``` is code, and \\{x\\} is not" in page.mdx
+    if case == "comment-markers-in-code-spans-around-a-fence":
+        assert "Use `<!--` to open a comment.\n\n```html\n<p>{x}</p>\n```\n\nand `-->` to close it." in page.mdx
+    if case == "comment-in-one-code-span":
+        assert "Write `<!-- x -->` for a comment." in page.mdx
+    if case == "comment-around-a-fence":
+        assert "```python\nx = {'a': 1}\n```" in page.mdx

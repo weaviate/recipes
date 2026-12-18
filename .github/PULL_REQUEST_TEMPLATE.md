@@ -7,11 +7,11 @@ https://github.com/weaviate/recipes/blob/main/CONTRIBUTING.md
 <!-- What does the recipe do, or what does this PR change? -->
 
 ## Checklist
-- [ ] The notebook follows the recipe contract in [CONTRIBUTING.md](../CONTRIBUTING.md): first cell, standard connection cell, pinned installs, cleanup cell
+- [ ] The notebook follows the recipe contract in [CONTRIBUTING.md](https://github.com/weaviate/recipes/blob/main/CONTRIBUTING.md): first cell, standard connection cell, pinned installs, cleanup cell
 - [ ] It runs top to bottom and the outputs are committed
 - [ ] No keys, tokens or account IDs in code or outputs
 - [ ] For a recipe the docs use: its `.docs/index.toml` entry is added or updated for a moved or renamed notebook (`make validate`)
-- [ ] `make lint` shows no errors for the notebooks in this PR
+- [ ] `make lint-changed` shows no errors (the strict lint CI runs on the notebooks in this PR)
 - [ ] For a docs page (`docs = "page"`): `make preview` renders and compiles
 - [ ] For `verify = "ci"`: the connection cell prints the template's `Connected: ...` line, no third-party embedding calls, at most 5 generative calls, and `keys` lists only CI keys
 

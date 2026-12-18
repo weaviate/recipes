@@ -7,8 +7,10 @@ Usage:
   --skip-keyed  drop items that need secrets (non-empty `keys`), for fork PRs where GitHub
                 withholds them. Prints one line per skipped notebook to stderr.
 
-"Affected" is the same as for the strict lint: the .ipynb changed, or its index entry is new or
-changed its `docs` or `verify` value.
+--changed-from selects a notebook when the strict lint would lint it (its .ipynb changed, or its
+index entry is new or changed `docs` or `verify`), when any field of its index entry changed, when
+a file under its folder or its compose file changed, or when a file every run uses changed
+(SHARED_INPUTS: the runner, its requirements and the workflow).
 
 Each item: {notebook, artifact, keys, compose}
   artifact: "<section>-<slug>", unique per page, names the run's folder and artifacts.
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import sys
 from pathlib import Path
 
@@ -27,6 +30,14 @@ import recipes_index as ri
 
 DEFAULT_COMPOSE = "weaviate-features/_docker/docker-compose-apis.yml"
 COMPOSE_NAMES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+# Files every notebook run uses. A change to one runs every ci notebook.
+SHARED_INPUTS = (
+    ".docs/requirements.txt",
+    ".docs/scripts/run_notebook.py",
+    ".docs/scripts/recipes_index.py",
+    ".docs/scripts/ci_plan.py",
+    ".github/workflows/run-notebooks.yml",
+)
 
 
 def compose_for(notebook: str, root: Path) -> str:
@@ -35,6 +46,24 @@ def compose_for(notebook: str, root: Path) -> str:
         if (folder / name).is_file():
             return (folder / name).relative_to(root).as_posix()
     return DEFAULT_COMPOSE
+
+
+def changed_ci_entries(entries: list[dict], ref: str, root: Path) -> list[dict]:
+    """The ci entries whose run could change since REF. Wider than the strict lint's set."""
+    # Without --no-renames a moved file lists only its new path, so the folder it left is missed.
+    files = set(ri.git(root, "diff", "--name-only", "--no-renames", f"{ref}...HEAD").splitlines())
+    if files & set(SHARED_INPUTS):
+        return entries
+    affected = set(ri.affected_notebooks(ref, root))
+    before = {r.get("notebook"): r for r in ri.entries({"recipe": ri.index_at(ref, root)})}
+    out = []
+    for e in entries:
+        folder = posixpath.dirname(e["notebook"])
+        if (e["notebook"] in affected or before.get(e["notebook"]) != e
+                or compose_for(e["notebook"], root) in files
+                or any(f.startswith(f"{folder}/") for f in files)):
+            out.append(e)
+    return out
 
 
 def plan(entries: list[dict], root: Path) -> list[dict]:
@@ -70,8 +99,7 @@ def main() -> int:
     root = ri.REPO_ROOT
     selected = [e for e in ri.page_entries(ri.load_index()) if e["verify"] == "ci"]
     if args.changed_from:
-        affected = set(ri.affected_notebooks(args.changed_from, root))
-        selected = [e for e in selected if e["notebook"] in affected]
+        selected = changed_ci_entries(selected, args.changed_from, root)
     items = plan(selected, root)
     if args.skip_keyed:
         items, notices = skip_keyed(items)

@@ -97,8 +97,10 @@ def list_notebooks(root: Path = REPO_ROOT) -> list[str]:
 
 def git(root: Path, *args: str) -> str:
     """Output of a git command. Exits with git's error when it fails."""
+    # Without core.quotePath=false git prints a non-ASCII path quoted and octal-escaped.
+    cmd = ["git", "-C", str(root), "-c", "core.quotePath=false", *args]
     try:
-        return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+        return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
     except (OSError, subprocess.CalledProcessError) as exc:
         die(f"git {' '.join(args)} failed: {getattr(exc, 'stderr', '') or exc}".strip())
 
@@ -108,6 +110,16 @@ def notebook_sha(notebook: str, root: Path = REPO_ROOT) -> str:
     return git(root, "log", "-1", "--format=%H", "--", notebook).strip() or git(root, "rev-parse", "HEAD").strip()
 
 
+def index_at(ref: str, root: Path = REPO_ROOT) -> list[dict]:
+    """The raw [[recipe]] tables of the index at REF. Empty when it is missing or does not parse."""
+    old = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{INDEX_REL}"], capture_output=True, text=True)
+    try:
+        raw = tomllib.loads(old.stdout).get("recipe", []) if old.returncode == 0 else []
+    except tomllib.TOMLDecodeError:
+        raw = []
+    return [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
+
+
 def affected_notebooks(ref: str, root: Path = REPO_ROOT) -> list[str]:
     """Notebooks to check strictly since REF.
 
@@ -115,12 +127,7 @@ def affected_notebooks(ref: str, root: Path = REPO_ROOT) -> list[str]:
     `docs` or `verify` value than the index at REF (missing or older schema: all count).
     """
     changed = set(git(root, "diff", "--name-only", "--diff-filter=ACMR", f"{ref}...HEAD", "--", "*.ipynb").splitlines())
-    old = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{INDEX_REL}"], capture_output=True, text=True)
-    try:
-        old_raw = tomllib.loads(old.stdout).get("recipe", []) if old.returncode == 0 else []
-    except tomllib.TOMLDecodeError:
-        old_raw = []
-    before = {r.get("notebook"): (r.get("docs"), r.get("verify", "manual")) for r in old_raw if isinstance(r, dict)}
+    before = {r.get("notebook"): (r.get("docs"), r.get("verify", "manual")) for r in index_at(ref, root)}
     for e in entries(load_index(root / INDEX_REL)):
         if before.get(e["notebook"]) != (e.get("docs"), e["verify"]) and (root / e["notebook"]).is_file():
             changed.add(e["notebook"])

@@ -14,10 +14,13 @@ Before you start: the tooling needs Python 3.11 or newer, Node.js 22 and `make`.
 4. Check it locally:
 
    ```bash
-   make validate    # the index entries
-   make lint        # the lint report for every notebook
-   make preview     # render every docs page and compile it
+   make validate       # the index entries
+   make lint-changed   # the strict lint CI runs on the notebooks this branch changes or promotes
+   make lint           # the lint report for every notebook
+   make preview        # render every docs page and compile it
    ```
+
+   `make lint-changed` compares with `origin/main`. Set `BASE` to compare with another branch, for example `make lint-changed BASE=upstream/main`.
 
    `make preview` writes every docs page to `.docs/.preview/` and compiles it with the same MDX toolchain as the docs. A notebook needs a `docs = "page"` entry in the index before it can be previewed.
 5. Open the PR. CI validates the index, lints the notebooks you changed or promoted, renders every docs page, compiles it, and runs your notebook if it has `verify = "ci"`. The rendered pages are attached to the run as the `recipe-pages` artifact.
@@ -39,16 +42,16 @@ After the merge, a workflow opens or updates one pull request in `weaviate/docs`
   ```python
   print(f"Connected: {client.is_ready()}, Weaviate {client.get_meta()['version']}")
   ```
-- Read every key from environment variables or Colab secrets. No key, URL with a token or account ID in code or in outputs. (CI)
+- Read every key from environment variables or Colab secrets. No key or token in any cell or in outputs. (CI)
 - Write a placeholder as `<your-api-key>` or as the env var name (`OPENAI_API_KEY`). A provider-shaped placeholder such as `sk-xxxx...` fails the secret check. (CI)
-- Use current APIs only. These are banned: `weaviate.Client(`, `connect_to_wcs`, `Configure.Vectorizer`, the v3 query builders (`client.query.get`, `.with_near_text` and friends) and retired model names such as `gpt-3.5`, `text-davinci`, `claude-2` and `claude-3-`. (CI)
-- Pin dependencies in the install cell with a lower and an upper bound, for example `weaviate-client>=4.18,<5`. (CI)
+- Use current APIs only. These are banned: `weaviate.Client(`, `connect_to_wcs`, `Configure.Vectorizer`, the v3 query builders (`client.query.get`, `.with_near_text` and friends) and retired model names such as `gpt-3.5`, `text-davinci`, `claude-2` and `claude-3-`. (CI: an error for docs pages, reported for other notebooks)
+- Pin dependencies in the install cell with a lower and an upper bound, for example `weaviate-client>=4.18,<5`. (CI: a warning for the `weaviate-client` install in docs pages)
 - Make it re-runnable: delete the collection if it exists before you create it.
 - Use small, public datasets with a stated license, loaded from Hugging Face or from `datasets/` in this repo.
 
 ## Keys and CI
 
-A recipe with `verify = "ci"` runs in CI on every PR that changes its notebook file or promotes it, and every week. A PR from a fork does not run recipes that need keys, because GitHub does not pass secrets to it. CI can only give it these keys, and only the ones its entry lists in `keys`:
+A recipe with `verify = "ci"` runs in CI on every PR that changes its notebook, a file under its folder (subfolders count), its index entry, its compose file or the notebook runner, and every week. A PR from a fork does not run recipes that need keys, because GitHub does not pass secrets to it. CI can only give it these keys, and only the ones its entry lists in `keys`:
 
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `COHERE_API_KEY`, `JINAAI_API_KEY`, `WEAVIATE_URL`, `WEAVIATE_API_KEY`
 
@@ -59,7 +62,7 @@ To run in CI, a recipe must also stay inside this budget. (CI)
 - No third-party embedding calls. Get vectors from a local model module (for example `text2vec-transformers` or `text2vec-ollama`), from a precomputed-vector dataset, or from Weaviate Embeddings (`text2vec-weaviate` on Weaviate Cloud), which is allowed.
 - At most 5 generative calls, each with a small `max_tokens`. The lint counts generative call sites in the code, so a call inside a loop counts once: keep loops over generative calls out of `ci` recipes. A `.generate.` query with `single_prompt` makes one generative call per result, so it needs a literal `limit` of 5 or less.
 
-Recipes that need other keys, call a third-party embedding provider or make more than 5 generative calls use `verify = "manual"`. They are checked by hand against each Weaviate release.
+Recipes that need other keys, call a third-party embedding provider or make more than 5 generative calls use `verify = "manual"`. CI does not run them. Their author runs them and keeps the outputs current.
 
 Before it runs a `ci` recipe, CI starts Weaviate 1.41.3 with the compose file in the recipe's own folder, or with the shared `weaviate-features/_docker/docker-compose-apis.yml` if the folder has none.
 
@@ -69,12 +72,12 @@ The index lists only the recipes the docs use. A notebook without an entry is no
 
 | Field | Required | Values |
 |---|---|---|
-| `notebook` | always | Path from the repo root |
+| `notebook` | always | Normalized path from the repo root, without `./` or `..` |
 | `title` | always | Outcome-first title |
 | `docs` | always | `page` or `link-ready` |
 | `description` | pages | One sentence |
 | `section` | pages | `weaviate` or `query-agent` |
-| `slug` | pages | The page URL, unique per section. Keep it stable |
+| `slug` | pages | The page URL: lowercase letters, digits, `_` and `-`, starting with a letter or digit. Not `index`. Unique per section. Keep it stable |
 | `group` | pages | `search`, `rag`, `agents`, `ingest`, `operate` or `evaluate` |
 | `tags` | no | List of strings |
 | `verify` | no | `ci` (pages only) or `manual` (the default) |
@@ -89,7 +92,7 @@ To put a recipe in the docs, add an entry with `docs = "page"` and the page fiel
 
 ## Rendering
 
-- Commit the outputs. For `ci` recipes they come from a real run, and for `manual` recipes from the release check.
+- Commit the outputs of a full run. CI does not keep the outputs of its own runs, so the page shows the outputs you commit.
 - Keep images in a `figures/` folder next to the notebook and reference them by relative path. The sync copies them into the docs. Plots in outputs are copied too.
 - Never edit generated Markdown. If a notebook renders badly, fix the notebook or the converter in `.docs/scripts/`.
 - Docs pages use the docs style: sentence-case headings, short paragraphs, bold key terms and links on first mention.

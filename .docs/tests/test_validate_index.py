@@ -84,3 +84,15 @@ def test_page_notebook_path_without_whitespace(repo):
     page = page_entry(notebook="feat/my recipe.ipynb")
     assert any("contains whitespace" in x for x in validate({"recipe": [page]}, repo))
     assert validate({"recipe": [link_ready("feat/my recipe.ipynb")]}, repo) == []
+
+
+def test_notebook_path_must_be_normalized_and_inside_the_repo(repo):
+    for nb in ("/etc/feat/one.ipynb", "../recipes/feat/one.ipynb", "./feat/one.ipynb", "feat//one.ipynb",
+               "feat/../feat/one.ipynb"):
+        errors = validate({"recipe": [page_entry(notebook=nb)]}, repo)
+        assert any("normalized path inside the repo" in x for x in errors), nb
+
+
+def test_non_table_entry_is_an_error(repo):
+    errors = validate({"recipe": ["feat/one.ipynb", page_entry()]}, repo)
+    assert errors == ["entry 1: must be a table ([[recipe]]), got 'feat/one.ipynb'"]

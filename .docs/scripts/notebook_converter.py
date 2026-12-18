@@ -41,7 +41,8 @@ TAG_RE = re.compile(
     re.DOTALL,
 )
 ATTR_RE = re.compile(r"([^\s\"'>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'>]+))?")
-COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+# A comment never spans a masked fenced line (\x01), so it cannot swallow a code block.
+COMMENT_RE = re.compile(r"<!--[^\x01]*?-->")
 AUTOLINK_RE = re.compile(r"<((?:https?|mailto):[^\s<>]+)>")
 MD_IMAGE_RE = re.compile(r"!\[(?P<alt>[^\]]*)\]\(\s*(?P<src><[^>]*>|[^\s)]+)(?P<title>\s+\"[^\"]*\")?\s*\)")
 MD_LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]]*)\]\(\s*(?P<href>[^\s)]+)(?P<title>\s+\"[^\"]*\")?\s*\)")
@@ -51,13 +52,17 @@ MD_LINKED_IMAGE_RE = re.compile(
     r"\(\s*(?P<href>[^\s)]+)(?P<ltitle>\s+\"[^\"]*\")?\s*\)"
 )
 # Inline code: a backtick run, content that does not cross a blank line, the same backtick run.
-CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.DOTALL)
+# \x01 marks a masked fenced line, which a code span cannot cross either.
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[^\x01])+?)(?<!`)\1(?!`)", re.DOTALL)
 # Colab's table-of-contents links only work inside Colab.
 COLAB_ANCHOR_PREFIX = "#scrollTo="
 # A backslash escape (backslash + ASCII punctuation), or a character MDX treats specially.
 ESCAPE_RE = re.compile(r"\\[!-/:-@\[-`{-~]|[{}<$]")
 ESM_LINE_RE = re.compile(r"(?m)^([ \t]*)([ie])(mport\s|xport\s)")
-FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+# A backtick run followed by another backtick on the line is a code span, not a fence (CommonMark).
+FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})")
+# Where one markdown block ends: a blank line, a masked fenced line or a list item.
+BLOCK_BREAK_RE = re.compile(r"\n[ \t]*(?:\n|\x01|(?:[-*+]|\d+[.)])(?:[ \t]|$))")
 ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 COLAB_BADGE_RES = (
     re.compile(r"\[!\[[^\]]*\]\([^)]*\)\]\(\s*https?://colab\.research\.google\.com[^)]*\)"),
@@ -257,7 +262,7 @@ class Renderer:
     def render_tag(self, m: re.Match, attachments: dict) -> str:
         name = m.group("name").lower()
         if m.group("close"):
-            return f"</{name}>"
+            return "<br />" if name == "br" else f"</{name}>"
         attrs = []
         for am in ATTR_RE.finditer(m.group("attrs") or ""):
             key, raw = am.group(1), am.group(2)
@@ -299,26 +304,33 @@ class Renderer:
         tags = [m for m in TAG_RE.finditer(text) if m.group("name").lower() in HTML_TAGS]
         # Only keep non-void tags that pair up; MDX fails on an unclosed element.
         keep: set[int] = set()
+        drop: set[int] = set()
         stack: list[tuple[str, int]] = []
         for i, m in enumerate(tags):
             name = m.group("name").lower()
-            if name in VOID_TAGS or m.group("self"):
+            if name == "br" and m.group("close"):
+                keep.add(i)  # browsers read </br> as a line break, so it renders as <br />
+            elif name in VOID_TAGS and m.group("close"):
+                drop.add(i)  # </img> has no JSX form, the element is already self-closed
+            elif name in VOID_TAGS or m.group("self"):
                 keep.add(i)
             elif m.group("close"):
                 for j in range(len(stack) - 1, -1, -1):
                     if stack[j][0] == name:
-                        keep.add(stack[j][1])
-                        keep.add(i)
+                        if pairs_in_mdx(text, tags[stack[j][1]], m):
+                            keep.add(stack[j][1])
+                            keep.add(i)
                         del stack[j:]
                         break
             else:
                 stack.append((name, i))
         out, pos = [], 0
         for i, m in enumerate(tags):
-            if i not in keep:
+            if i not in keep and i not in drop:
                 continue
             out.append(self.render_markdown_inline(text[pos:m.start()], attachments))
-            out.append(self.render_tag(m, attachments))
+            if i in keep:
+                out.append(self.render_tag(m, attachments))
             pos = m.end()
         out.append(self.render_markdown_inline(text[pos:], attachments))
         return "".join(out)
@@ -366,35 +378,29 @@ class Renderer:
             source = pat.sub("", source)
         lines = source.split("\n")
         flags, fence_open = fenced_lines(lines)
-        out: list[str] = []
-        prose: list[str] = []
-
-        def flush() -> None:
-            if prose:
-                out.append(self.render_prose_with_code_spans("\n".join(prose), attachments))
-                prose.clear()
-
-        for line, fenced in zip(lines, flags):
-            if fenced:
-                flush()
-                out.append(line)
-            else:
-                prose.append(line)
-        flush()
+        # Mask fenced lines so a tag pair around a code block (<details>) is paired over the whole cell.
+        fenced: list[str] = []
+        masked: list[str] = []
+        for line, is_fenced in zip(lines, flags):
+            if is_fenced:
+                fenced.append(line)
+                line = f"\x01{len(fenced) - 1}\x01"
+            masked.append(line)
+        rendered = self.render_prose_with_code_spans("\n".join(masked), attachments)
+        rendered = re.sub(r"\x01(\d+)\x01", lambda m: fenced[int(m.group(1))], rendered)
         if fence_open is not None:
-            out.append(fence_open)
-        return "\n".join(out).strip("\n")
+            rendered += "\n" + fence_open
+        return rendered.strip("\n")
 
     def render_prose_with_code_spans(self, text: str, attachments: dict) -> str:
-        text = COMMENT_RE.sub("", text)
-        # Mask inline code so tag pairing and escaping see the whole cell but never touch code.
+        # Mask inline code so tag pairing, comment removal and escaping never touch code.
         spans: list[str] = []
 
         def mask(m: re.Match) -> str:
             spans.append(m.group(0))
             return f"\x00{len(spans) - 1}\x00"
 
-        masked = CODE_SPAN_RE.sub(mask, text)
+        masked = COMMENT_RE.sub("", CODE_SPAN_RE.sub(mask, text))
         rendered = self.render_prose(masked, attachments)
         # A line starting with `import` or `export` would be parsed as an ES module statement.
         rendered = ESM_LINE_RE.sub(lambda m: f"{m.group(1)}&#{ord(m.group(2))};{m.group(3)}", rendered)
@@ -480,6 +486,22 @@ class Renderer:
                     blocks.append(fence(code, "python"))
                 blocks.extend(self.render_outputs(cell.get("outputs", [])))
         return "\n\n".join(blocks).strip() + "\n"
+
+
+def alone_on_line(text: str, m: re.Match) -> bool:
+    before = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+    end = text.find("\n", m.end())
+    return not before.strip() and not text[m.end():end if end >= 0 else len(text)].strip()
+
+
+def pairs_in_mdx(text: str, open_tag: re.Match, close_tag: re.Match) -> bool:
+    """Whether MDX accepts the pair. A tag alone on its line starts or ends a JSX flow element,
+    so the other tag must be alone on its line too. Otherwise the element is inline and must
+    close in its own paragraph or list item."""
+    open_alone, close_alone = alone_on_line(text, open_tag), alone_on_line(text, close_tag)
+    if open_alone or close_alone:
+        return open_alone and close_alone
+    return not BLOCK_BREAK_RE.search(text, open_tag.end(), close_tag.start())
 
 
 def fenced_lines(lines: list[str]) -> tuple[list[bool], str | None]:

@@ -8,6 +8,7 @@ which is fine.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -42,6 +43,9 @@ def validate(index: dict, root: Path) -> list[str]:
         return errors + ["top level: `recipe` must be an array of tables ([[recipe]])"]
 
     for n, e in enumerate(raw_entries, start=1):
+        if not isinstance(e, dict):
+            errors.append(f"entry {n}: must be a table ([[recipe]]), got {e!r}")
+            continue
         where = f"entry {n} ({e.get('notebook', 'no notebook')})"
 
         def err(msg: str) -> None:
@@ -57,7 +61,10 @@ def validate(index: dict, root: Path) -> list[str]:
         else:
             if not nb.endswith(".ipynb"):
                 err("`notebook` must point at a .ipynb file")
-            if not (root / nb).is_file():
+            # The path keys git lookups, page markers and URLs, so only one spelling may name a notebook.
+            if posixpath.isabs(nb) or nb.split("/")[0] == ".." or posixpath.normpath(nb) != nb:
+                err(f"`notebook` must be a normalized path inside the repo, relative to its root (got {nb!r})")
+            elif not (root / nb).is_file():
                 err(f"notebook file not found: {nb}")
             if nb in seen_notebooks:
                 err(f"duplicate entry for this notebook (first at entry {seen_notebooks[nb]})")

@@ -83,7 +83,10 @@ jobs:
         run: |
           args=(--changed-from "$BASE_REF")
           if [ "$IS_FORK" = "true" ]; then args+=(--skip-keyed); fi
-          plan=$(python .docs/scripts/ci_plan.py "${args[@]}" 2> skipped.txt)
+          if ! plan=$(python .docs/scripts/ci_plan.py "${args[@]}" 2> skipped.txt); then
+            cat skipped.txt >&2
+            exit 1
+          fi
           while IFS= read -r line; do
             if [ -n "$line" ]; then echo "::notice::$line"; fi
           done < skipped.txt

@@ -1,4 +1,4 @@
-from conftest import code, page_entry, write_nb
+from conftest import code, md, page_entry, write_nb
 
 from lint_notebooks import lint
 
@@ -161,3 +161,53 @@ def test_env_var_names_and_placeholders_stay_exempt():
     # A mixed-case random value is not an env var name.
     assert find_secrets('api_key = "' + "AbCdEfGhIjKlMnOp" + 'QrStUv123456"')
 
+
+def test_secrets_in_markdown_raw_cells_and_tracebacks(repo):
+    key = "sk-proj-" + "a1B2c3D4e5" * 4
+    raw = {"cell_type": "raw", "metadata": {}, "source": f"OPENAI_API_KEY={key}"}
+    traceback = {"output_type": "error", "ename": "AuthError", "evalue": "bad key",
+                 "traceback": ["\x1b[0;31m----> 1\x1b[0m client \x1b[38;5;241m=\x1b[39m connect(",
+                               f"\x1b[0;32m      2\x1b[0m     api_key\x1b[38;5;241m=\x1b[39m\x1b[38;5;124m\"{key}\x1b[39m\")"]}
+    fs = findings(repo, [md(f"Use `{key}` as the key."), raw, code("connect()", [traceback])], None)
+    cells = sorted({f.cell for f in fs if f.check == "secret"})
+    assert cells == [0, 1, 2], fs
+    assert any("markdown cell" in f.message for f in fs) and any("saved output" in f.message for f in fs)
+
+
+def test_weaviate_keys_env_assignments_and_base64_values():
+    from lint_notebooks import find_secrets
+
+    val = "AbCdEfGhIjKlMnOp" + "QrStUv123456"
+    for src in (f'auth_credentials=Auth.api_key("{val}")', f"weaviate.AuthApiKey('{val}')", f"AuthApiKey(api_key='{val}')",
+                f'os.environ["OPENAI_API_KEY"] = "{val}"', f'api_key = "{val}=="'):
+        assert find_secrets(src), src
+    for src in ('Auth.api_key("<your-api-key>")', 'Auth.api_key("WEAVIATE_API_KEY")',
+                'Auth.api_key(os.environ["WEAVIATE_API_KEY"])', 'Auth.api_key(os.getenv("WCD_API_KEY"))',
+                'os.environ["OPENAI_API_KEY"] = "<your-api-key>"', 'os.environ["WEAVIATE_URL"] = "http://localhost:8080/v1/objects"'):
+        assert find_secrets(src) == [], src
+
+
+def test_resource_names_are_not_secrets():
+    from lint_notebooks import find_secrets
+
+    for src in ('tokenizer_name = "sentence-transformers/all-MiniLM-L6-v2"', 'secret_name = "projects/x/secrets/y"',
+                'token_file = "/home/u/tokens.json"', 'tokenizer = "sentence-transformers/all-MiniLM-L6-v2"',
+                'tokeniser = "sentence-transformers/all-MiniLM-L6-v2"'):
+        assert find_secrets(src) == [], src
+    # A tokenizer word inside a credential name does not exempt it.
+    val = "AbCdEfGhIjKlMnOp" + "QrStUv123456"
+    for src in (f'HF_TOKENIZER_TOKEN = "{val}"', f'tokenizer_api_key = "{val}"', f'tokeniser_secret = "{val}"'):
+        assert find_secrets(src), src
+
+
+def test_non_ascii_notebook_paths_are_not_quoted(git_repo):
+    from conftest import git
+    from recipes_index import affected_notebooks, list_notebooks
+
+    base = git(git_repo, "rev-parse", "HEAD")
+    write_nb(git_repo / "feat" / "búsqueda.ipynb", [code("print('hola')")])
+    git(git_repo, "add", "-A")
+    git(git_repo, "commit", "-q", "-m", "búsqueda")
+    assert "feat/búsqueda.ipynb" in list_notebooks(git_repo)
+    assert affected_notebooks(base, git_repo) == ["feat/búsqueda.ipynb"]
+    assert lint("feat/búsqueda.ipynb", None, git_repo).findings == []

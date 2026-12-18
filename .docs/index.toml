@@ -65,7 +65,7 @@ slug = "rag-with-citations-claude"
 group = "rag"
 tags = ["RAG", "Anthropic", "Citations"]
 verify = "manual"
-keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WCD_API_KEY", "WCD_URL"]
 
 # --- Docs pages: Agents ---
 

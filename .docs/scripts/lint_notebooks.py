@@ -5,7 +5,7 @@ Usage:
 
 Checks:
   banned   legacy APIs and retired models. Error for docs = "page" notebooks, reported for the rest.
-  secret   API keys or bearer tokens in code or saved outputs. Error everywhere.
+  secret   API keys or bearer tokens in any cell or saved output (tracebacks too). Error everywhere.
   budget   verify = "ci" notebooks: a third-party embedding vectorizer or embedding call, more
            than 5 generative call sites, or a `.generate.` query with `single_prompt` whose
            `limit` is above 5 or not a literal (one generative call per result) is an error.
@@ -52,11 +52,20 @@ SECRETS = (
     (
         "hard-coded key",
         re.compile(
-            r"""(?i)\b[\w-]*(?:api[_-]?key|secret|token|password)[\w-]*["']?\s*[:=]\s*["'](?P<val>[A-Za-z0-9_\-./+]{24,})["']"""
+            r"""(?i)\b(?P<name>[\w-]*(?:api[_-]?key|secret|token|password)[\w-]*)["']?\]?\s*[:=]\s*["'](?P<val>[A-Za-z0-9_\-./+]{24,}=*)["']"""
         ),
     ),
+    (
+        "hard-coded Weaviate key",
+        # Positional only: `api_key="..."` is already a generic hard-coded key.
+        re.compile(r"""\b(?:Auth\.api_key|AuthApiKey)\(\s*["'](?P<val>[A-Za-z0-9_\-./+]{16,}=*)["']"""),
+    ),
 )
-# Checked only against the value of a generic "hard-coded key", never a provider-specific token.
+# Names that hold a model, file or resource name, not a credential (tokenizer_name, token_file).
+# Anchored at the end, so HF_TOKENIZER_TOKEN and tokenizer_api_key are still checked.
+NON_SECRET_NAME = re.compile(r"(?i)(?:tokeni[sz]er|_(?:name|file|path|dir|url|uri))$")
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# Checked only against the value of a generic or Weaviate key, never a provider-specific token.
 # An all-caps env var name (OPENAI_API_KEY) is exempt, case-sensitively.
 PLACEHOLDER = re.compile(r"(?i)your|xxxx|replace|example|dummy|placeholder|<|\*\*\*|_here|(?-i:^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$)")
 
@@ -106,6 +115,8 @@ def output_texts(cell: dict):
             yield "".join(t) if isinstance(t, list) else t
         elif o.get("output_type") == "error":
             yield f"{o.get('ename', '')}: {o.get('evalue', '')}"
+            # Tracebacks echo the failing source line, colored with ANSI codes that split tokens.
+            yield ANSI_RE.sub("", "\n".join(o.get("traceback", [])))
         for mime, val in o.get("data", {}).items():
             if mime.startswith("text/") or mime == "application/json":
                 yield "".join(val) if isinstance(val, list) else json.dumps(val) if not isinstance(val, str) else val
@@ -162,8 +173,10 @@ def find_secrets(text: str) -> list[str]:
     hits = []
     for name, pat in SECRETS:
         for m in pat.finditer(text):
-            val = m.groupdict().get("val")
+            val, key_name = m.groupdict().get("val"), m.groupdict().get("name")
             if val is not None and PLACEHOLDER.search(val):
+                continue
+            if key_name is not None and NON_SECRET_NAME.search(key_name):
                 continue
             val = val or m.group(0)
             hits.append(f"{name} ({val[:6]}...)")
@@ -182,13 +195,14 @@ def lint(path: str, entry: dict | None, root: Path) -> Result:
     generative = 0
     for i, cell in enumerate(nb.get("cells", [])):
         src = ri.cell_source(cell)
-        if cell.get("cell_type") == "code":
+        kind = cell.get("cell_type")
+        for hit in find_secrets(src):
+            res.findings.append(Finding("error", "secret", f"{hit} in {'code' if kind == 'code' else f'{kind} cell'}", i))
+        if kind == "code":
             code = strip_comments(src)
             for name, pat in BANNED:
                 for m in pat.finditer(code):
                     res.findings.append(Finding("error" if is_page else "info", "banned", f"{name}: `{m.group(0)}`", i))
-            for hit in find_secrets(src):
-                res.findings.append(Finding("error", "secret", f"{hit} in code", i))
             for out in output_texts(cell):
                 for hit in find_secrets(out):
                     res.findings.append(Finding("error", "secret", f"{hit} in saved output", i))
