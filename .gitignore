@@ -1,3 +1,6 @@
 .DS_Store
 __pycache__/
 .claude
+.pytest_cache/
+.docs/node_modules/
+.docs/.preview/

@@ -1,0 +1,102 @@
+# Checks every pull request against the recipe contract (CONTRIBUTING.md).
+#
+# Secrets (repository secrets, withheld by GitHub on pull requests from forks):
+#   ANTHROPIC_API_KEY, OPENAI_API_KEY, COHERE_API_KEY, JINAAI_API_KEY  provider keys for generative calls
+#   WEAVIATE_URL, WEAVIATE_API_KEY                                    Weaviate Cloud, for Weaviate Embeddings
+# A notebook only receives the keys its index.toml entry lists in `keys`. On a fork PR, notebooks
+# that need keys are not run.
+
+name: Recipes CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recipes-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Validate, lint and render
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    env:
+      BASE_REF: origin/${{ github.base_ref }}
+      IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install tooling
+        run: |
+          pip install -r .docs/requirements.txt
+          npm ci --prefix .docs --no-audit --no-fund
+
+      - name: Tooling tests
+        run: python -m pytest -q .docs/tests
+
+      - name: Validate index.toml
+        run: python .docs/scripts/validate_index.py
+
+      # A notebook whose file changed, or whose index entry is new or changed docs or verify.
+      - name: Lint affected notebooks (strict)
+        run: python .docs/scripts/lint_notebooks.py --changed-from "$BASE_REF"
+
+      - name: Lint report for all docs pages
+        if: always()
+        run: python .docs/scripts/lint_notebooks.py --pages --report-only
+
+      - name: Render every docs page
+        run: |
+          mkdir -p _site
+          python .docs/scripts/sync_docs.py --docs-dir _site
+          node .docs/scripts/check_mdx.mjs _site/docs
+
+      - name: Upload rendered pages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recipe-pages
+          path: _site
+          if-no-files-found: warn
+
+      - name: Plan notebook runs
+        id: plan
+        run: |
+          args=(--changed-from "$BASE_REF")
+          if [ "$IS_FORK" = "true" ]; then args+=(--skip-keyed); fi
+          if ! plan=$(python .docs/scripts/ci_plan.py "${args[@]}" 2> skipped.txt); then
+            cat skipped.txt >&2
+            exit 1
+          fi
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then echo "::notice::$line"; fi
+          done < skipped.txt
+          echo "plan: $plan"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+
+  execute:
+    needs: checks
+    if: needs.checks.outputs.plan != '[]' && needs.checks.outputs.plan != ''
+    uses: ./.github/workflows/run-notebooks.yml
+    with:
+      plan: ${{ needs.checks.outputs.plan }}
+    secrets: inherit

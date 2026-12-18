@@ -1,0 +1,15 @@
+{
+  "name": "recipes-docs-tooling",
+  "private": true,
+  "description": "Compiles generated recipe pages with the same MDX toolchain as the Weaviate docs (Docusaurus 3).",
+  "type": "module",
+  "scripts": {
+    "check-mdx": "node scripts/check_mdx.mjs"
+  },
+  "dependencies": {
+    "@mdx-js/mdx": "3.1.1",
+    "remark-directive": "3.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0"
+  }
+}

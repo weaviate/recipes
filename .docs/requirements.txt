@@ -1,1 +1,5 @@
-nbconvert
+# Tooling for .docs/scripts. The converter, validator, linter and sync use only the standard
+# library on Python 3.11+. pytest runs the tests. papermill and ipykernel execute notebooks in CI.
+pytest==8.3.4
+papermill==2.6.0
+ipykernel==6.29.5

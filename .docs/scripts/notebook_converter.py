@@ -1,607 +1,568 @@
-# notebook_converter.py
+"""Convert one recipe notebook into an MDX page for the Weaviate docs.
+
+The converter reads the notebook JSON directly (no nbconvert), so the output depends only on
+the notebook, its index entry and the source commit: the same input gives byte-identical output.
+
+Public API: convert_notebook(entry, root, source_sha) -> ConvertedPage
+source_sha defaults to the notebook's last commit, so a page only changes when its notebook does.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import posixpath
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
-from nbconvert import MarkdownExporter
-from nbformat import read, NO_CONVERT
-import textwrap  # Added for dedenting
+from urllib.parse import unquote, urlparse
 
-# --- Constants ---
-RAW_IMAGE_PATH = "https://raw.githubusercontent.com/weaviate/recipes/refs/heads/main/"
+import recipes_index as ri
 
-# --- Regex Patterns ---
-# Finds HTML tags with style="..." attributes (Keep as is)
-style_attr_pattern = re.compile(
-    r"""
-    <                                    # Opening bracket of the tag
-    (?P<tag>[a-zA-Z0-9]+)                # Capture tag name (e.g., 'pre', 'div') -> group 'tag'
-    (?P<before>                          # Capture attributes BEFORE style -> group 'before'
-        (?:                              # Non-capturing group for any attribute
-            \s+                          # Whitespace separator
-            (?!style\s*=)                # Negative lookahead: NOT the style attribute
-            [\w\-]+                      # Attribute name
-            (?:                          # Optional attribute value part
-                \s*=\s* # Equals sign (optional whitespace)
-                (?:
-                    (?P<q1>["']).*?(?P=q1) # Quoted value
-                    |
-                    [^\s>]+               # Unquoted value
-                )
-            )?
-        )* # Match zero or more such attributes
-    )?                                   # Make the whole 'before' group optional
-    (?P<style_chunk>                     # Capture the entire style attribute chunk -> group 'style_chunk'
-        \s+style=                        # The style attribute itself
-        (?P<quote>["'])                  # Capture the quote used -> group 'quote'
-        (?P<css>.*?)                     # Capture the CSS content -> group 'css'
-        (?P=quote)                       # Match the opening quote
-    )
-    (?P<after>.*?)                       # Capture attributes AFTER style (non-greedy) -> group 'after'
-    (?P<selfclose>\s*/?)?                # Optional self-closing slash (allow space before) -> group 'selfclose'
-    >                                    # Closing bracket of the tag
-    """,
-    re.IGNORECASE | re.VERBOSE | re.DOTALL,
+MARKER_PREFIX = "Generated from weaviate/recipes@"
+MAX_OUTPUT_LINES = 200
+
+# HTML elements allowed through as JSX. Anything else that looks like a tag is escaped as text.
+HTML_TAGS = {
+    "a", "abbr", "b", "blockquote", "br", "center", "code", "dd", "del", "details", "div", "dl", "dt",
+    "em", "figcaption", "figure", "font", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "iframe",
+    "img", "ins", "kbd", "li", "mark", "ol", "p", "picture", "pre", "s", "small", "source", "span",
+    "strong", "sub", "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u",
+    "ul", "video",
+}
+VOID_TAGS = {"br", "hr", "img", "source", "input", "wbr"}
+ATTR_RENAMES = {"class": "className", "for": "htmlFor", "frameborder": "frameBorder",
+                "allowfullscreen": "allowFullScreen", "colspan": "colSpan", "rowspan": "rowSpan",
+                "tabindex": "tabIndex", "srcset": "srcSet", "crossorigin": "crossOrigin"}
+
+TAG_RE = re.compile(
+    r"<(?P<close>/)?(?P<name>[A-Za-z][A-Za-z0-9]*)(?P<attrs>(?:\s+[^\s\"'>/=]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'>]+))?)*)\s*(?P<self>/)?>",
+    re.DOTALL,
 )
-
-# Finds <pre> blocks (Still needed for *other* pre blocks, e.g., HTML output)
-pre_block_pattern = re.compile(
-    r"<pre(?P<attrs>[^>]*)>(?P<content>.*?)</pre>", re.IGNORECASE | re.DOTALL
+ATTR_RE = re.compile(r"([^\s\"'>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'>]+))?")
+# A comment never spans a masked fenced line (\x01), so it cannot swallow a code block.
+COMMENT_RE = re.compile(r"<!--[^\x01]*?-->")
+AUTOLINK_RE = re.compile(r"<((?:https?|mailto):[^\s<>]+)>")
+MD_IMAGE_RE = re.compile(r"!\[(?P<alt>[^\]]*)\]\(\s*(?P<src><[^>]*>|[^\s)]+)(?P<title>\s+\"[^\"]*\")?\s*\)")
+MD_LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]]*)\]\(\s*(?P<href>[^\s)]+)(?P<title>\s+\"[^\"]*\")?\s*\)")
+# An image wrapped in a link: [![alt](src)](href)
+MD_LINKED_IMAGE_RE = re.compile(
+    r"\[\s*!\[(?P<alt>[^\]]*)\]\(\s*(?P<src><[^>]*>|[^\s)]+)(?P<title>\s+\"[^\"]*\")?\s*\)\s*\]"
+    r"\(\s*(?P<href>[^\s)]+)(?P<ltitle>\s+\"[^\"]*\")?\s*\)"
 )
-
-# Finds Markdown image syntax (Keep as is)
-markdown_image_pattern = re.compile(r"!\[(?P<caption>.*?)\]\((?P<image>.*?)\)")
-
-# Finds standalone '{' not in code/style (Keep as is)
-curly_escape_pattern = re.compile(
-    r"(```.*?```)|(`.*?`)|(style=\{\{.*?\}\})|(\{)", flags=re.DOTALL
+# Inline code: a backtick run, content that does not cross a blank line, the same backtick run.
+# \x01 marks a masked fenced line, which a code span cannot cross either.
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[^\x01])+?)(?<!`)\1(?!`)", re.DOTALL)
+# Colab's table-of-contents links only work inside Colab.
+COLAB_ANCHOR_PREFIX = "#scrollTo="
+# A backslash escape (backslash + ASCII punctuation), or a character MDX treats specially.
+ESCAPE_RE = re.compile(r"\\[!-/:-@\[-`{-~]|[{}<$]")
+ESM_LINE_RE = re.compile(r"(?m)^([ \t]*)([ie])(mport\s|xport\s)")
+# A backtick run followed by another backtick on the line is a code span, not a fence (CommonMark).
+FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})")
+# Where one markdown block ends: a blank line, a masked fenced line or a list item.
+BLOCK_BREAK_RE = re.compile(r"\n[ \t]*(?:\n|\x01|(?:[-*+]|\d+[.)])(?:[ \t]|$))")
+ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+COLAB_BADGE_RES = (
+    re.compile(r"\[!\[[^\]]*\]\([^)]*\)\]\(\s*https?://colab\.research\.google\.com[^)]*\)"),
+    re.compile(r"<a\s[^>]*href=[\"']https?://colab\.research\.google\.com[^\"']*[\"'][^>]*>.*?</a>", re.DOTALL | re.IGNORECASE),
+    re.compile(r"!\[[^\]]*\]\([^)]*colab-badge\.svg[^)]*\)"),
 )
-
-# Finds standalone '$' not in code (Keep as is)
-dollar_escape_pattern = re.compile(r"(```.*?```)|(`.*?`)|(\$)", flags=re.DOTALL)
-
-# Regex for removing WhatNext lines ***
-what_next_import_pattern = re.compile(
-    r"^\s*import\s+WhatsNext\s+from\s+['\"]/_includes/what-next\.mdx['\"]\s*$",
-    flags=re.MULTILINE,
+RECIPES_URL_RE = re.compile(
+    r"^https?://(?:github\.com/weaviate/recipes/(?:blob|raw|tree)/|raw\.githubusercontent\.com/weaviate/recipes/(?:refs/heads/)?)"
+    r"(?P<ref>[^/]+)/(?P<path>[^?#]+)(?P<rest>[?#].*)?$"
 )
-what_next_component_pattern = re.compile(r"^\s*<WhatsNext\s*/>.*$", flags=re.MULTILINE)
+COLAB_RECIPES_RE = re.compile(r"^https://colab\.research\.google\.com/github/weaviate/recipes/blob/(?P<ref>[^/]+)/(?P<path>.+)$")
+IMAGE_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/svg+xml": ".svg", "image/webp": ".webp"}
 
 
-# --- Helper Functions: Style Conversion --- (Keep as is)
-def _to_camel_case(snake_str):
-    snake_str = snake_str.replace("-", "_")
-    components = snake_str.split("_")
-    return components[0] + "".join(x.title() for x in components[1:])
+@dataclass
+class ConvertedPage:
+    section: str
+    slug: str
+    mdx: str
+    images: dict[str, bytes] = field(default_factory=dict)  # filename -> bytes
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def page_path(self) -> str:
+        return f"docs/{self.section}/recipes/{self.slug}.mdx"
+
+    @property
+    def image_dir(self) -> str:
+        return f"static/img/recipes/{self.section}/{self.slug}"
 
 
-def _create_react_style_object_items_string(css_string):
-    style_dict = {}
-    declarations = [d.strip() for d in css_string.strip().split(";") if d.strip()]
-    for decl in declarations:
+def github_url(notebook: str, ref: str = "main") -> str:
+    return f"{ri.GITHUB_BASE}/blob/{ref}/{notebook}"
+
+
+def colab_url(notebook: str, ref: str = "main") -> str:
+    return f"{ri.COLAB_BASE}/blob/{ref}/{notebook}"
+
+
+def marker(source_sha: str, notebook: str) -> str:
+    return f"{{/* {MARKER_PREFIX}{source_sha} {notebook}. Do not edit here: edit the notebook. */}}"
+
+
+def yaml_str(s: str) -> str:
+    return json.dumps(s, ensure_ascii=False)
+
+
+def frontmatter(entry: dict) -> str:
+    title = entry["title"]
+    lines = [
+        "---",
+        f"title: {yaml_str(title)}",
+        f"description: {yaml_str(entry['description'])}",
+        f"sidebar_label: {yaml_str(title)}",
+        f"displayed_sidebar: {ri.DISPLAYED_SIDEBAR[entry['section']]}",
+        f"custom_edit_url: {yaml_str(github_url(entry['notebook']))}",
+        "keywords: [" + ", ".join(yaml_str(t) for t in entry.get("tags", [])) + "]",
+        "---",
+    ]
+    return "\n".join(lines)
+
+
+# --- Escaping -------------------------------------------------------------
+
+
+def fence(text: str, lang: str = "", meta: str = "") -> str:
+    """A fenced code block whose fence is longer than any backtick run inside."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    ticks = "`" * max(3, longest + 1)
+    info = (lang + (" " + meta if meta else "")).strip()
+    return f"{ticks}{info}\n{text}\n{ticks}"
+
+
+def escape_text(text: str) -> str:
+    """Escape prose for MDX: braces, stray '<' and '$' (the docs load remark-math, so math is text).
+
+    Backslash escapes are matched first and kept as they are, so a backslash in front of a
+    brace can never cancel the brace's escape.
+    """
+
+    def sub(m: re.Match) -> str:
+        tok = m.group(0)
+        if len(tok) == 2:  # an existing backslash escape, already valid in MDX
+            return tok
+        return {"{": "\\{", "}": "\\}", "<": "&lt;", "$": "&#36;"}[tok]
+
+    return ESCAPE_RE.sub(sub, text)
+
+
+def css_to_jsx(css: str) -> str:
+    items = []
+    for decl in css.split(";"):
         if ":" not in decl:
             continue
-        prop, val = decl.split(":", 1)
-        prop, val = prop.strip(), val.strip()
-        if prop and val:
-            camel_case_prop = _to_camel_case(prop)
-            escaped_val = val.replace("'", "\\'")
-            style_dict[camel_case_prop] = f"'{escaped_val}'"
-    return ", ".join([f"{k}: {v}" for k, v in style_dict.items()])
+        prop, val = (p.strip() for p in decl.split(":", 1))
+        if not prop or not val:
+            continue
+        if prop.startswith("--"):
+            continue  # custom properties have no JSX form
+        if prop.startswith("-"):
+            # Vendor prefixes: -webkit-filter -> WebkitFilter, -ms-transform -> msTransform (React).
+            vendor, *rest = prop[1:].split("-")
+            key = (vendor if vendor == "ms" else vendor.title()) + "".join(p.title() for p in rest)
+        else:
+            parts = prop.split("-")
+            key = parts[0] + "".join(p.title() for p in parts[1:])
+        items.append(f"{key}: {json.dumps(val)}")
+    return "{{" + ", ".join(items) + "}}"
 
 
-def _process_any_tag_style_match(match):
-    tag_name = match.group("tag")
-    attrs_before = match.group("before") or ""
-    css_string = match.group("css") or ""
-    attrs_after = match.group("after") or ""
-    self_closing_slash = match.group("selfclose") or ""
-    react_style_items_str = _create_react_style_object_items_string(css_string)
-    new_style_attr = (
-        f" style={{{{{react_style_items_str}}}}}" if react_style_items_str else ""
-    )
-    final_attrs_str = " ".join(
-        part
-        for part in [attrs_before.strip(), new_style_attr, attrs_after.strip()]
-        if part
-    )
-    final_space = " " if final_attrs_str else ""
-    return f"<{tag_name}{final_space}{final_attrs_str}{self_closing_slash.strip()}>"
+class Renderer:
+    def __init__(self, entry: dict, root: Path, source_sha: str):
+        self.entry = entry
+        self.root = root
+        self.sha = source_sha
+        self.nb_dir = posixpath.dirname(entry["notebook"])
+        self.slug = entry["slug"]
+        self.images: dict[str, bytes] = {}
+        self.image_sources: dict[str, str] = {}  # filename -> origin, to detect collisions
+        self.warnings: list[str] = []
 
+    # --- images ---
 
-# --- Helper Functions: Character Escaping --- (Keep as is)
-def _escape_standalone_curly_braces_match(match):
-    if (
-        match.group(1) or match.group(2) or match.group(3)
-    ):  # fenced code, inline code, style prop
-        return match.group(0)
-    elif match.group(4):  # standalone {
-        return r"\{"
-    return match.group(0)
+    def _store_image(self, name: str, data: bytes, origin: str) -> str:
+        stem, ext = posixpath.splitext(name)
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-") or "image"
+        name = f"{stem}{ext.lower()}"
+        if name in self.images and self.images[name] != data:
+            name = f"{stem}-{hashlib.sha256(data).hexdigest()[:8]}{ext.lower()}"
+        self.images[name] = data
+        return f"/img/recipes/{self.entry['section']}/{self.slug}/{name}"
 
+    def _store_output_image(self, data: bytes, ext: str) -> str:
+        return self._store_image(f"output-{hashlib.sha256(data).hexdigest()[:12]}{ext}", data, "output")
 
-def _escape_standalone_dollar_match(match):
-    if match.group(1) or match.group(2):  # fenced code, inline code
-        return match.group(0)
-    elif match.group(3):  # standalone $
-        return "&#36;"
-    return match.group(0)
+    def image_src(self, src: str, attachments: dict) -> str | None:
+        """Return the docs URL for an image reference, copying or decoding it when it is ours.
 
+        None means the image cannot be used: its path leaves the repo.
+        """
+        src = src.strip()
+        if src.startswith("<") and src.endswith(">"):
+            src = src[1:-1]
+        if src.startswith("data:image/"):
+            m = re.match(r"data:(image/[a-z+]+);base64,(.*)$", src, re.DOTALL)
+            if m:
+                return self._store_output_image(base64.b64decode(m.group(2)), IMAGE_EXT.get(m.group(1), ".png"))
+            return src
+        if src.startswith("attachment:"):
+            name = unquote(src[len("attachment:"):])
+            for mime, b64 in (attachments.get(name) or {}).items():
+                if mime in IMAGE_EXT:
+                    data = base64.b64decode("".join(b64) if isinstance(b64, list) else b64)
+                    return self._store_image(posixpath.basename(name) or "attachment" + IMAGE_EXT[mime], data, src)
+            self.warnings.append(f"missing attachment {name}")
+            return src
+        repo_path = None
+        m = RECIPES_URL_RE.match(src)
+        if m:
+            repo_path = unquote(m.group("path"))
+        elif not urlparse(src).scheme and not src.startswith("/") and not src.startswith("#"):
+            repo_path = posixpath.normpath(posixpath.join(self.nb_dir, unquote(src.split("?")[0])))
+        if repo_path is None:
+            return src
+        local = self.root / repo_path
+        if not inside(self.root, local):
+            self.warnings.append(f"image path leaves the repo, dropped: {src}")
+            return None
+        if local.is_file():
+            return self._store_image(posixpath.basename(repo_path), local.read_bytes(), repo_path)
+        self.warnings.append(f"image not found in the repo: {repo_path}")
+        return f"https://raw.githubusercontent.com/{ri.GITHUB_REPO}/{self.sha}/{repo_path}"
 
-# --- Helper Functions: <pre> Tag Formatting --- (Keep as is)
-def _strip_spans_in_pre_match(match):
-    pre_attrs = match.group("attrs") or ""
-    pre_content = match.group("content") or ""
-    content_no_spans = re.sub(r"</?span[^>]*>", "", pre_content, flags=re.IGNORECASE)
-    attrs_stripped = pre_attrs.strip()
-    attr_space = " " if attrs_stripped else ""
-    return f"<pre{attr_space}{attrs_stripped}>{content_no_spans}</pre>"
+    # --- links ---
 
+    def link_href(self, href: str) -> str:
+        """Pin links into the recipes repo to the source commit, and make relative links absolute."""
+        m = RECIPES_URL_RE.match(href)
+        if m and href.startswith("https://github.com/"):
+            kind = "tree" if "/tree/" in href else "blob"
+            return f"{ri.GITHUB_BASE}/{kind}/{self.sha}/{m.group('path')}{m.group('rest') or ''}"
+        m = COLAB_RECIPES_RE.match(href)
+        if m:
+            return f"{ri.COLAB_BASE}/blob/{self.sha}/{m.group('path')}"
+        parsed = urlparse(href)
+        if parsed.scheme or href.startswith(("/", "#", "mailto:")):
+            return href
+        path, _, frag = href.partition("#")
+        repo_path = posixpath.normpath(posixpath.join(self.nb_dir, unquote(path)))
+        if repo_path.startswith(".."):
+            return href
+        kind = "tree" if (self.root / repo_path).is_dir() else "blob"
+        return f"{ri.GITHUB_BASE}/{kind}/{self.sha}/{repo_path}" + (f"#{frag}" if frag else "")
 
-def _format_pre_content_final_match(match):
-    attrs = match.group("attrs") or ""
-    content = match.group("content") or ""  # Spans already stripped
-    content_final = content.lstrip("\n").rstrip()
-    attrs_stripped = attrs.strip()
-    attr_space = " " if attrs_stripped else ""
-    return f"<pre{attr_space}{attrs_stripped}>{content_final}</pre>"
+    # --- markdown cells ---
 
+    def render_tag(self, m: re.Match, attachments: dict) -> str:
+        name = m.group("name").lower()
+        if m.group("close"):
+            return "<br />" if name == "br" else f"</{name}>"
+        attrs = []
+        for am in ATTR_RE.finditer(m.group("attrs") or ""):
+            key, raw = am.group(1), am.group(2)
+            low = key.lower()
+            if low.startswith("on"):
+                continue  # event handlers are not valid as JSX strings
+            val = None
+            if raw is not None:
+                val = raw[1:-1] if raw[0] in "\"'" else raw
+            if low == "style":
+                if val:
+                    attrs.append(f"style={css_to_jsx(val)}")
+                continue
+            if name == "img" and low == "src" and val:
+                val = self.image_src(val, attachments)
+                if val is None:
+                    continue
+            elif name == "a" and low == "href" and val:
+                if val.startswith(COLAB_ANCHOR_PREFIX):
+                    continue  # the element stays, without the Colab-only link
+                val = self.link_href(val)
+            key = ATTR_RENAMES.get(low, key if "-" in key else low)
+            if val is None:
+                attrs.append(key)
+            else:
+                # JSX strings have no backslash escapes, so only the quote is encoded.
+                quoted = val.replace('"', "&quot;")
+                attrs.append(f'{key}="{quoted}"')
+        inner = (" " + " ".join(attrs)) if attrs else ""
+        if name in VOID_TAGS:
+            return f"<{name}{inner} />"
+        if m.group("self"):
+            return f"<{name}{inner} />"
+        return f"<{name}{inner}>"
 
-# --- Helper Function: Image Path Replacement --- (Keep as is)
-def _replace_image_path_match(match, notebook_dir_rel_path_str):
-    img_caption = match.group("caption")
-    img_path_original = match.group("image")
-    parts = img_path_original.split(" ", 1)
-    img_path_cleaned = parts[0]
-    img_title = f" {parts[1]}" if len(parts) > 1 else ""
-    
-    # Skip processing if this is already an absolute URL (like colab badges)
-    if img_path_cleaned.startswith(('http://', 'https://')):
-        return match.group(0)  # Return the original match unchanged
-    
-    img_path_rel = img_path_cleaned.removeprefix("./")
-
-    notebook_dir_rel_path = Path(notebook_dir_rel_path_str)
-
-    if str(notebook_dir_rel_path) == ".":
-        full_raw_path_str = f"{RAW_IMAGE_PATH.strip('/')}/{img_path_rel}"
-    else:
-        full_raw_path_str = f"{RAW_IMAGE_PATH.strip('/')}/{(notebook_dir_rel_path / img_path_rel).as_posix()}"
-
-    full_raw_path = full_raw_path_str.replace("\\", "/")  # Ensure posix paths
-    return f"![{img_caption}]({full_raw_path}{img_title})"
-
-
-# --- Core Transformation Steps ---
-
-
-def _generate_frontmatter(notebook_info):
-    tags_string = str(notebook_info.get("tags", []))
-    # Use textwrap.dedent for cleaner multiline string formatting
-    return textwrap.dedent(
-        f"""\
-    ---
-    layout: recipe
-    toc: True
-    title: "{notebook_info["title"]}"
-    featured: {notebook_info.get("featured", False)}
-    integration: {notebook_info.get("integration", False)}
-    agent: {notebook_info.get("agent", False)}
-    tags: {tags_string}
-    ---
-    """
-    )
-
-
-def _load_and_clean_notebook(notebook_path):  # (Keep as is)
-    print(f"  Reading notebook: {notebook_path}...")
-    with open(notebook_path, "r", encoding="utf-8") as f:
-        nb = read(f, as_version=NO_CONVERT)
-
-    print("  Cleaning Colab dataframe cells...")
-    for cell in nb.cells:
-        if cell.cell_type == "code" and "outputs" in cell:
-            for output in cell.outputs:
-                data = output.get("data", {})
-                if "application/vnd.google.colaboratory.intrinsic+json" in data:
-                    intrinsic_json = data[
-                        "application/vnd.google.colaboratory.intrinsic+json"
-                    ]
-                    if intrinsic_json.get("type") == "dataframe":
-                        data.pop("text/html", None)
-    return nb
-
-
-def _export_to_initial_markdown(notebook_node):  # (Keep as is)
-    print("  Converting notebook to Markdown using nbconvert...")
-    md_exporter = MarkdownExporter(exclude_output=False)
-    body, _ = md_exporter.from_notebook_node(notebook_node)
-    return body
-
-
-def _strip_ansi_codes(text):
-    """
-    Removes ANSI color codes from text.
-    """
-    import re
-
-    ansi_escape = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
-    return ansi_escape.sub("", text)
-
-
-def _format_indented_output_blocks(markdown_body):
-    """
-    Formats indented output blocks to be wrapped in ```text code blocks,
-    preserving any Python code or other content inside the indented blocks.
-    Escapes backticks within the indented blocks to prevent them from being interpreted as code blocks.
-    """
-    lines = markdown_body.split("\n")
-    result = []
-
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-
-        # Check if this is the start of a Python code block
-        if line.strip() == "```python":
-            # Add the Python code block
-            result.append(line)
-            i += 1
-
-            # Find the end of the Python block
-            python_block_end = i
-            while (
-                python_block_end < len(lines)
-                and lines[python_block_end].strip() != "```"
-            ):
-                python_block_end += 1
-
-            # Copy the Python block lines
-            for j in range(i, min(python_block_end + 1, len(lines))):
-                result.append(lines[j])
-
-            # Update i to after the Python block
-            i = python_block_end + 1
-
-            # Look for indented lines after the Python block
-            empty_lines = []
-            while i < len(lines) and not lines[i].strip():
-                empty_lines.append(lines[i])
-                i += 1
-
-            # Check if there are indented lines
-            if i < len(lines) and lines[i].startswith("    "):
-                # Add the empty lines
-                result.extend(empty_lines)
-
-                # Add "Python output:" before the text code block
-                result.append("Python output:")
-
-                # Start a text code block
-                result.append("```text")
-
-                # Find the end of the indented block
-                indented_block_end = i
-                while indented_block_end < len(lines):
-                    if (
-                        lines[indented_block_end].startswith("    ")
-                        or not lines[indented_block_end].strip()
-                    ):
-                        indented_block_end += 1
-                    else:
+    def render_prose(self, text: str, attachments: dict) -> str:
+        """Prose outside code: keep allowed, balanced HTML tags as JSX and escape everything else."""
+        text = AUTOLINK_RE.sub(lambda m: f"[{m.group(1)}]({m.group(1)})", text)
+        tags = [m for m in TAG_RE.finditer(text) if m.group("name").lower() in HTML_TAGS]
+        # Only keep non-void tags that pair up; MDX fails on an unclosed element.
+        keep: set[int] = set()
+        drop: set[int] = set()
+        stack: list[tuple[str, int]] = []
+        for i, m in enumerate(tags):
+            name = m.group("name").lower()
+            if name == "br" and m.group("close"):
+                keep.add(i)  # browsers read </br> as a line break, so it renders as <br />
+            elif name in VOID_TAGS and m.group("close"):
+                drop.add(i)  # </img> has no JSX form, the element is already self-closed
+            elif name in VOID_TAGS or m.group("self"):
+                keep.add(i)
+            elif m.group("close"):
+                for j in range(len(stack) - 1, -1, -1):
+                    if stack[j][0] == name:
+                        if pairs_in_mdx(text, tags[stack[j][1]], m):
+                            keep.add(stack[j][1])
+                            keep.add(i)
+                        del stack[j:]
                         break
-
-                # Store the content lines
-                content_lines = []
-                for j in range(i, indented_block_end):
-                    if lines[j].startswith("    "):
-                        # Process line to escape backticks in code blocks and strip ANSI color codes
-                        line_content = lines[j][4:]  # Remove indentation
-
-                        # Strip ANSI color codes
-                        line_content = _strip_ansi_codes(line_content)
-
-                        # Escape backticks at the start of ```python or ``` lines
-                        if line_content.strip().startswith("```"):
-                            # Insert backslash before the first backtick
-                            backtick_index = line_content.find("`")
-                            if backtick_index != -1:
-                                line_content = (
-                                    line_content[:backtick_index]
-                                    + "\\"
-                                    + line_content[backtick_index:]
-                                )
-
-                        content_lines.append(line_content)
-                    else:
-                        content_lines.append(lines[j])  # Empty line
-
-                # Remove trailing empty lines
-                while content_lines and not content_lines[-1].strip():
-                    content_lines.pop()
-
-                # Add content lines to result
-                result.extend(content_lines)
-
-                # End the text code block
-                result.append("```")
-
-                # Update i to after the indented block
-                i = indented_block_end
             else:
-                # No indented lines, add the empty lines and continue
-                result.extend(empty_lines)
-        else:
-            # Regular line, just add it
-            result.append(line)
-            i += 1
+                stack.append((name, i))
+        out, pos = [], 0
+        for i, m in enumerate(tags):
+            if i not in keep and i not in drop:
+                continue
+            out.append(self.render_markdown_inline(text[pos:m.start()], attachments))
+            if i in keep:
+                out.append(self.render_tag(m, attachments))
+            pos = m.end()
+        out.append(self.render_markdown_inline(text[pos:], attachments))
+        return "".join(out)
 
-    return "\n".join(result)
+    def render_markdown_inline(self, text: str, attachments: dict) -> str:
+        """Escape a run of markdown text, keeping image and link URLs intact."""
+        out, pos = [], 0
+        spans: list[tuple[int, int, str, re.Match]] = []
 
+        def add(pattern: re.Pattern, kind: str) -> None:
+            for m in pattern.finditer(text):
+                if not any(s <= m.start() < e or m.start() <= s < m.end() for s, e, _, _ in spans):
+                    spans.append((m.start(), m.end(), kind, m))
 
-def _strip_spans_from_remaining_pre(markdown_body):  # (Keep as is)
-    """Removes <span> tags from within any remaining <pre> blocks."""
-    print("  Stripping <span> tags from remaining <pre> blocks (if any)...")
-    try:
-        # Check if there are actually any pre tags left to process
-        if "<pre" in markdown_body.lower():
-            count_before = markdown_body.lower().count("<pre")
-            body_after = pre_block_pattern.sub(_strip_spans_in_pre_match, markdown_body)
-            count_after = body_after.lower().count("<pre")
-            if count_before > 0:
-                print(f"    Processed {count_before} <pre> blocks for span stripping.")
+        add(MD_LINKED_IMAGE_RE, "linked-img")
+        add(MD_IMAGE_RE, "img")
+        add(MD_LINK_RE, "link")
+        spans.sort(key=lambda s: s[0])
+        for start, end, kind, m in spans:
+            if start < pos:
+                continue
+            out.append(escape_text(text[pos:start]))
+            title = m.group("title") or ""
+            if kind in ("img", "linked-img"):
+                src = self.image_src(m.group("src"), attachments)
+                alt = escape_text(m.group("alt"))
+                image = alt if src is None else f"![{alt}]({src}{title})"
+                if kind == "img":
+                    out.append(image)
+                elif m.group("href").startswith(COLAB_ANCHOR_PREFIX):
+                    out.append(image)
+                else:
+                    out.append(f"[{image}]({self.link_href(m.group('href'))}{m.group('ltitle') or ''})")
+            elif m.group("href").startswith(COLAB_ANCHOR_PREFIX):
+                out.append(self.render_markdown_inline(m.group("text"), attachments))
             else:
-                print("    No <pre> blocks found to strip spans from.")
-            return body_after
+                href = self.link_href(m.group("href"))
+                out.append(f"[{self.render_markdown_inline(m.group('text'), attachments)}]({href}{title})")
+            pos = end
+        out.append(escape_text(text[pos:]))
+        return "".join(out)
+
+    def render_markdown_cell(self, source: str, attachments: dict) -> str:
+        for pat in COLAB_BADGE_RES:
+            source = pat.sub("", source)
+        lines = source.split("\n")
+        flags, fence_open = fenced_lines(lines)
+        # Mask fenced lines so a tag pair around a code block (<details>) is paired over the whole cell.
+        fenced: list[str] = []
+        masked: list[str] = []
+        for line, is_fenced in zip(lines, flags):
+            if is_fenced:
+                fenced.append(line)
+                line = f"\x01{len(fenced) - 1}\x01"
+            masked.append(line)
+        rendered = self.render_prose_with_code_spans("\n".join(masked), attachments)
+        rendered = re.sub(r"\x01(\d+)\x01", lambda m: fenced[int(m.group(1))], rendered)
+        if fence_open is not None:
+            rendered += "\n" + fence_open
+        return rendered.strip("\n")
+
+    def render_prose_with_code_spans(self, text: str, attachments: dict) -> str:
+        # Mask inline code so tag pairing, comment removal and escaping never touch code.
+        spans: list[str] = []
+
+        def mask(m: re.Match) -> str:
+            spans.append(m.group(0))
+            return f"\x00{len(spans) - 1}\x00"
+
+        masked = COMMENT_RE.sub("", CODE_SPAN_RE.sub(mask, text))
+        rendered = self.render_prose(masked, attachments)
+        # A line starting with `import` or `export` would be parsed as an ES module statement.
+        rendered = ESM_LINE_RE.sub(lambda m: f"{m.group(1)}&#{ord(m.group(2))};{m.group(3)}", rendered)
+        return re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], rendered)
+
+    # --- code cells and outputs ---
+
+    def render_output_text(self, text: str) -> str:
+        text = ANSI_RE.sub("", text).replace("\r\n", "\n")
+        # Keep only the final state of carriage-return progress lines.
+        text = "\n".join(line.rsplit("\r", 1)[-1] for line in text.split("\n"))
+        lines = text.rstrip().split("\n")
+        if len(lines) > MAX_OUTPUT_LINES:
+            more = len(lines) - MAX_OUTPUT_LINES
+            lines = lines[:MAX_OUTPUT_LINES] + [f"... ({more} more lines)"]
+        body = "\n".join(lines)
+        if not body.strip():
+            return ""
+        return fence(body, "text", 'title="Output"')
+
+    def render_outputs(self, outputs: list) -> list[str]:
+        blocks: list[str] = []
+        stream_buf: list[str] = []
+
+        def flush_stream() -> None:
+            if stream_buf:
+                block = self.render_output_text("".join(stream_buf))
+                if block:
+                    blocks.append(block)
+                stream_buf.clear()
+
+        for o in outputs:
+            otype = o.get("output_type")
+            if otype == "stream":
+                if o.get("name") == "stdout":
+                    t = o.get("text", "")
+                    stream_buf.append("".join(t) if isinstance(t, list) else t)
+                continue
+            flush_stream()
+            if otype == "error":
+                # Show "name: value", or whichever part is set. An error with neither (a stale IDE
+                # kernel error) renders nothing.
+                ename, evalue = o.get("ename") or "", o.get("evalue") or ""
+                text = f"{ename}: {evalue}" if ename and evalue else ename or evalue
+                if text:
+                    blocks.append(self.render_output_text(text))
+                continue
+            data = o.get("data", {})
+            if "application/vnd.jupyter.widget-view+json" in data:
+                continue
+            image_mime = next((m for m in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml") if m in data), None)
+            if image_mime:
+                raw = data[image_mime]
+                raw = "".join(raw) if isinstance(raw, list) else raw
+                payload = raw.encode("utf-8") if image_mime == "image/svg+xml" else base64.b64decode(raw)
+                src = self._store_output_image(payload, IMAGE_EXT[image_mime])
+                blocks.append(f"![Output image]({src})")
+            elif "text/markdown" in data:
+                t = data["text/markdown"]
+                blocks.append(self.render_markdown_cell("".join(t) if isinstance(t, list) else t, {}))
+            elif "text/plain" in data:
+                t = data["text/plain"]
+                block = self.render_output_text("".join(t) if isinstance(t, list) else t)
+                if block:
+                    blocks.append(block)
+        flush_stream()
+        return [b for b in blocks if b]
+
+    # --- document ---
+
+    def body(self, nb: dict) -> str:
+        blocks: list[str] = []
+        # The title H1 is removed only from the markdown before the first code cell.
+        h1_done = False
+        for cell in nb.get("cells", []):
+            ctype = cell.get("cell_type")
+            src = ri.cell_source(cell)
+            if ctype == "markdown":
+                if not h1_done:
+                    src, h1_done = remove_first_h1(src)
+                md = self.render_markdown_cell(src, cell.get("attachments", {}))
+                if md.strip():
+                    blocks.append(md)
+            elif ctype == "code":
+                h1_done = True
+                code = src.strip("\n")
+                if code.strip():
+                    blocks.append(fence(code, "python"))
+                blocks.extend(self.render_outputs(cell.get("outputs", [])))
+        return "\n\n".join(blocks).strip() + "\n"
+
+
+def alone_on_line(text: str, m: re.Match) -> bool:
+    before = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+    end = text.find("\n", m.end())
+    return not before.strip() and not text[m.end():end if end >= 0 else len(text)].strip()
+
+
+def pairs_in_mdx(text: str, open_tag: re.Match, close_tag: re.Match) -> bool:
+    """Whether MDX accepts the pair. A tag alone on its line starts or ends a JSX flow element,
+    so the other tag must be alone on its line too. Otherwise the element is inline and must
+    close in its own paragraph or list item."""
+    open_alone, close_alone = alone_on_line(text, open_tag), alone_on_line(text, close_tag)
+    if open_alone or close_alone:
+        return open_alone and close_alone
+    return not BLOCK_BREAK_RE.search(text, open_tag.end(), close_tag.start())
+
+
+def fenced_lines(lines: list[str]) -> tuple[list[bool], str | None]:
+    """For each markdown line, whether it is in a code fence (delimiters included).
+
+    Also returns the fence still open after the last line, or None.
+    """
+    flags: list[bool] = []
+    open_fence: str | None = None
+    for line in lines:
+        s = line.strip()
+        if open_fence is None:
+            m = FENCE_RE.match(s)
+            open_fence = m.group(1) if m else None
+            flags.append(bool(m))
         else:
-            print("    No <pre> blocks found.")
-            return markdown_body
-
-    except Exception as e:
-        print(f"    Warning: Regex for stripping spans within <pre> failed: {e}")
-        return markdown_body  # Return original body on error
+            flags.append(True)
+            if len(s) >= len(open_fence) and set(s) == {open_fence[0]}:
+                open_fence = None
+    return flags, open_fence
 
 
-def _apply_docusaurus_fixes(markdown_body):  # (Keep as is)
-    """Applies Docusaurus specific formatting: inline styles and remaining <pre> content format."""
-    print("  Applying Docusaurus formatting fixes (styles, remaining <pre>)...")
-    # 1. Convert inline styles on *any* tag
-    print("    Converting style='...' to React style={{...}}...")
+def inside(root: Path, path: Path) -> bool:
     try:
-        body_step1 = style_attr_pattern.sub(_process_any_tag_style_match, markdown_body)
-    except Exception as e:
-        print(f"    Warning: Regex for style conversion failed: {e}")
-        body_step1 = markdown_body
-
-    # 2. Format remaining <pre> block content (if any exist)
-    print("    Formatting content within remaining <pre> blocks (if any)...")
-    try:
-        # Check if there are pre tags before running the potentially expensive regex
-        if "<pre" in body_step1.lower():
-            count_before = body_step1.lower().count("<pre")
-            body_step2 = pre_block_pattern.sub(
-                _format_pre_content_final_match, body_step1
-            )
-            print(
-                f"    Processed {count_before} remaining <pre> blocks for content formatting."
-            )
-            return body_step2
-        else:
-            print("    No remaining <pre> blocks found to format.")
-            return body_step1
-    except Exception as e:
-        print(f"    Warning: Regex for final <pre> content formatting failed: {e}")
-        return body_step1  # Continue with result from step 1
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
 
 
-def _escape_special_characters(markdown_body):  # (Keep as is)
-    print("  Escaping special characters for Docusaurus/MDX...")
-    body = markdown_body
-    # Removed specific <weaviate./<ChatRole escapes as requested in comments previously
-    # If needed, they can be re-added here
-
-    # 1. General '<' escape
-    print("    Escaping general '<' (not part of tags)...")
-    try:
-        body = re.sub(r"<(?![a-zA-Z/!])", "&lt;", body)
-    except Exception as e:
-        print(f"    Warning: Regex for general escaping '<' failed: {e}")
-
-    # 2. Escape standalone '{'
-    print("    Escaping standalone '{'...")
-    try:
-        body = curly_escape_pattern.sub(_escape_standalone_curly_braces_match, body)
-    except Exception as e:
-        print(f"    Warning: Regex for escaping '{{' failed: {e}")
-
-    # 3. Escape standalone '$'
-    print("    Escaping standalone '$'...")
-    try:
-        body = dollar_escape_pattern.sub(_escape_standalone_dollar_match, body)
-    except Exception as e:
-        print(f"    Warning: Regex for escaping '$' failed: {e}")
-
-    return body
+def remove_first_h1(source: str) -> tuple[str, bool]:
+    lines = source.split("\n")
+    for i, (line, fenced) in enumerate(zip(lines, fenced_lines(lines)[0])):
+        if not fenced and re.match(r"^\s{0,3}#\s+\S", line):
+            del lines[i]
+            return "\n".join(lines), True
+    return source, False
 
 
-def _fix_image_paths(markdown_body, notebook_info):  # (Keep as is)
-    print("  Fixing image paths...")
-    try:
-        # Check if markdown_image_pattern actually exists in body
-        if "![" in markdown_body and "](" in markdown_body:
-            notebook_dir_rel_path_str = str(
-                Path(notebook_info["relative_repo_path"]).parent
-            )
-            count_before = markdown_body.count("![")
-            fixed_body = markdown_image_pattern.sub(
-                lambda match: _replace_image_path_match(
-                    match, notebook_dir_rel_path_str
-                ),
-                markdown_body,
-            )
-            print(f"    Processed {count_before} potential image path(s).")
-            return fixed_body
-        else:
-            print("    No potential image paths found.")
-            return markdown_body
-    except KeyError:
-        print(
-            f"    Warning: 'relative_repo_path' missing for '{notebook_info['title']}'. Image paths might be incorrect."
-        )
-        return markdown_body  # Return original body if key is missing
-    except Exception as e:
-        print(f"    Warning: Image path replacement failed: {e}")
-        return markdown_body  # Return original body on other errors
-
-
-def _remove_whatnext_component(markdown_body):
-    """Removes the WhatNext import and component lines."""
-    print("  Removing WhatNext component lines...")
-    body = markdown_body
-    count_import = 0
-    count_component = 0
-
-    # Remove import line
-    new_body, num_subs_import = what_next_import_pattern.subn("", body)
-    if num_subs_import > 0:
-        count_import = num_subs_import
-        body = new_body
-        print(f"    Removed {count_import} WhatNext import line(s).")
-
-    # Remove component line
-    new_body, num_subs_component = what_next_component_pattern.subn("", body)
-    if num_subs_component > 0:
-        count_component = num_subs_component
-        body = new_body
-        print(f"    Removed {count_component} WhatNext component tag(s).")
-
-    if count_import == 0 and count_component == 0:
-        print("    No WhatNext lines found to remove.")
-
-    # Optional: Clean up potential extra blank lines left by removal
-    body = re.sub(r"\n{3,}", "\n\n", body).strip()  # Replace 3+ newlines with 2
-
-    return body
-
-
-def _remove_redundant_title_heading(markdown_body, notebook_info):
-    """
-    Removes the first H1 heading (#) from the markdown body if it exists,
-    without checking if it matches anything.
-    """
-    print("  Checking for first H1 heading to remove...")
-
-    # Strip leading whitespace/newlines from the body to find the first content line
-    stripped_body = markdown_body.lstrip()
-    if not stripped_body:
-        return markdown_body  # Body is empty
-
-    # Split into the first line and the rest of the content
-    lines = stripped_body.split("\n", 1)
-    first_line = lines[0].strip()  # Check the first line of actual content
-    rest_of_body = lines[1] if len(lines) > 1 else ""
-
-    # Check if the first line is an H1 heading (single #)
-    if first_line.startswith("# "):
-        print(f"    Removing first H1 heading: '{first_line}'")
-        # Return the rest of the body, stripping any leading newline left from the split
-        return rest_of_body.lstrip()
-    else:
-        print(
-            "    No H1 heading found at the start of the document. Nothing to remove."
-        )
-
-    # No H1 heading found, return the original body
-    return markdown_body
-
-
-def _determine_output_path(notebook_info, output_path_base):  # (Keep as is)
-    notebook_path = Path(notebook_info["file"])
-    filename_stem = notebook_path.stem
-
-    if notebook_info.get("agent", False):
-        output_subdir = "agents"
-    elif notebook_info.get("integration", False):
-        output_subdir = "integrations"
-    else:
-        output_subdir = "weaviate"
-
-    output_dir = Path(output_path_base) / output_subdir
-    output_dir.mkdir(parents=True, exist_ok=True)
-    return output_dir / f"{filename_stem}.md"
-
-
-def _write_output_file(output_path, frontmatter, final_markdown_body):  # (Keep as is)
-    print(f"  Writing final Markdown to: {output_path}")
-    try:
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(frontmatter)  # Frontmatter already has trailing newline
-            f.write(final_markdown_body)  # Write body (cleaned of WhatNext)
-        print(f"    Successfully generated: {output_path.name}")
-    except Exception as e:
-        print(f"    Error writing output file {output_path}: {e}")
-        raise  # Re-raise the exception to be caught by the main loop
-
-
-# --- Main Public Function ---
-
-
-def convert_notebook_to_markdown(notebook_info, output_path_base):
-    """
-    Converts a Jupyter notebook to Docusaurus-compatible Markdown.
-
-    Args:
-        notebook_info (dict): Dictionary containing notebook metadata
-                              (file path, title, tags, etc.).
-        output_path_base (str or Path): The base directory for markdown output.
-    """
-    notebook_path = Path(notebook_info.get("file", ""))
-    if not notebook_path or not notebook_path.exists():
-        print(
-            f"Error: Notebook file path missing or invalid in notebook_info: {notebook_path}"
-        )
-        raise FileNotFoundError(f"Notebook file not found: {notebook_path}")
-
-    print(f"Processing {notebook_path.name}...")
-
-    # Step 1: Generate Frontmatter
-    frontmatter = _generate_frontmatter(notebook_info)
-
-    # Step 2: Load and Clean Notebook Node
-    try:
-        cleaned_nb_node = _load_and_clean_notebook(notebook_path)
-    except Exception as e:
-        print(f"  Error loading/cleaning notebook {notebook_path}: {e}")
-        raise
-
-    # Step 3: Export to Initial Markdown
-    try:
-        initial_md_body = _export_to_initial_markdown(cleaned_nb_node)
-    except Exception as e:
-        print(f"  Error during nbconvert processing for {notebook_path}: {e}")
-        raise
-
-    # Step 4: Format Indented Output Blocks
-    md_body_step4 = _format_indented_output_blocks(initial_md_body)
-
-    # Step 5: Strip <span> from remaining <pre>
-    md_body_step5 = _strip_spans_from_remaining_pre(md_body_step4)
-
-    # Step 6: Apply Docusaurus Fixes (Styles, remaining <pre> formatting)
-    md_body_step6 = _apply_docusaurus_fixes(md_body_step5)
-
-    # Step 7: Escape Special Characters
-    md_body_step7 = _escape_special_characters(md_body_step6)
-
-    # Step 8: Fix Image Paths
-    md_body_step8 = _fix_image_paths(md_body_step7, notebook_info)
-
-    # Step 9: Remove WhatNext Component
-    md_body_step9 = _remove_whatnext_component(md_body_step8)
-
-    # Step 10: Remove Redundant Title Heading
-    md_body_step10 = _remove_redundant_title_heading(md_body_step9, notebook_info)
-
-    # Step 11: Determine Output Path
-    output_file_path = _determine_output_path(notebook_info, output_path_base)
-
-    # Step 12: Write Output File
-    _write_output_file(output_file_path, frontmatter, md_body_step10)
+def convert_notebook(entry: dict, root: Path = ri.REPO_ROOT, source_sha: str | None = None) -> ConvertedPage:
+    """Render a docs page entry from index.toml into MDX plus its image files."""
+    sha = source_sha or ri.notebook_sha(entry["notebook"], root)
+    nb = ri.read_notebook(root / entry["notebook"])
+    r = Renderer(entry, root, sha)
+    body = r.body(nb)
+    head = "\n".join(
+        [
+            frontmatter(entry),
+            "",
+            marker(sha, entry["notebook"]),
+            "",
+            "import RecipeHeader from '@site/src/components/RecipeHeader';",
+            "",
+            f'<RecipeHeader slug="{entry["slug"]}" section="{entry["section"]}" />',
+            "",
+        ]
+    )
+    images = dict(sorted(r.images.items()))
+    return ConvertedPage(entry["section"], entry["slug"], head + "\n" + body, images, r.warnings)

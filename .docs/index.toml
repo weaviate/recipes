@@ -1,77 +1,183 @@
-[config]
-layout = "recipes"
-toc = true
-colab = "https://colab.research.google.com/github/weaviate/recipes/blob/main/"
+# The recipes the docs use: one [[recipe]] entry per page or link-ready notebook.
+# A notebook without an entry is not in the docs. Schema and rules: CONTRIBUTING.md.
+
+# --- Docs pages: Search ---
 
 [[recipe]]
-title = "Hybrid Search with Mistral"
-notebook = "weaviate-features/model-providers/mistral/hybrid_search_mistral_embed.ipynb"
-tags = ["Hybrid Search", "Mistral"]
-description = "Learn how to perform hybrid search in Weaviate using Mistral models for enhanced retrieval."
+notebook = "weaviate-features/model-providers/transformers/hybrid_search_transformers.ipynb"
+title = "Run hybrid search with a local Transformers model"
+description = "Combine keyword and vector search over data embedded by a local Transformers model, with no provider API calls."
+docs = "page"
+section = "weaviate"
+slug = "hybrid-search-transformers"
+group = "search"
+tags = ["Hybrid search", "Transformers", "Local models"]
+# manual: it needs the text2vec-transformers model container, which CI does not start.
+verify = "manual"
+keys = []
+# colab = false: it needs the Docker Compose stack in its folder (Weaviate and the model container).
+colab = false
 
 [[recipe]]
-title = "Multi-vector RAG: Using Weaviate to search a collection of PDF documents "
+notebook = "weaviate-features/filter-strategies/filter-strategies.ipynb"
+title = "Compare filter strategies: sweeping, ACORN and PathSeer"
+description = "Compare the filtered vector search strategies on the same data and see when each one is faster."
+docs = "page"
+section = "weaviate"
+slug = "filter-strategies"
+group = "search"
+tags = ["Filtering", "ACORN", "Vector search"]
+verify = "ci"
+keys = []
+
+[[recipe]]
 notebook = "weaviate-features/multi-vector/multi-vector-colipali-rag.ipynb"
-tags = ["ColPali", "Named Vectors"]
-description = "How to use Weaviate's multi-vector feature for querying PDF documents."
+title = "Answer questions about PDFs with ColPali multi-vectors"
+description = "Search a collection of PDF pages with ColPali multi-vector embeddings and answer questions about them."
+docs = "page"
+section = "weaviate"
+slug = "multi-vector-colipali-rag"
+group = "search"
+tags = ["Multi-vector", "ColPali", "RAG"]
+verify = "manual"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
 
 [[recipe]]
-title = "How to Use Weaviate Embedding Service"
 notebook = "weaviate-features/model-providers/weaviate/weaviate_embeddings_service.ipynb"
-tags = ["Weaviate Embeddings", "Weaviate Cloud"]
-featured = true
-description = "Learn how to utilize the Weaviate Embedding Service available on Weaviate Cloud for generating vector embeddings."
+title = "Embed and search data with Weaviate Embeddings"
+description = "Generate vector embeddings with Weaviate Embeddings on Weaviate Cloud and run hybrid search and RAG over them."
+docs = "page"
+section = "weaviate"
+slug = "weaviate_embeddings_service"
+group = "search"
+tags = ["Weaviate Embeddings", "Weaviate Cloud", "Hybrid search"]
+# manual until the phase-4 rewrite: it passes the CI lint, but needs a Weaviate Cloud cluster and has no CI run yet.
+verify = "manual"
+keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+# --- Docs pages: RAG and generative ---
 
 [[recipe]]
-title = "Build A Weaviate Query Agent - The E-Commerce Assistant"
+notebook = "weaviate-features/model-providers/anthropic/rag_with_citations_anthropic_claude-3-5-sonnet.ipynb"
+title = "RAG with citations using Claude"
+description = "Retrieve passages from Weaviate and have Claude answer with citations that point back to them."
+docs = "page"
+section = "weaviate"
+slug = "rag-with-citations-claude"
+group = "rag"
+tags = ["RAG", "Anthropic", "Citations"]
+verify = "manual"
+keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WCD_API_KEY", "WCD_URL"]
+
+# --- Docs pages: Agents ---
+
+[[recipe]]
 notebook = "query-agent/query-agent-get-started.ipynb"
-tags = ["Query Agent"]
-agent = true
-featured = true
-description = "A getting-started guide to building a Weaviate Query Agent, demonstrated with an e-commerce assistant example."
+title = "Get started with the Query Agent"
+description = "Build an e-commerce assistant with the Weaviate Query Agent that answers questions across several collections."
+docs = "page"
+section = "query-agent"
+slug = "query-agent-get-started"
+group = "agents"
+tags = ["Query Agent", "Weaviate Cloud"]
+verify = "manual"
+keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
+
+# --- Docs pages: Ingest and integrate ---
 
 [[recipe]]
-title = "Weaviate Query Agent with Crew AI"
-notebook = "integrations/llm-agent-frameworks/crewai/crewai-query-agent-as-tool.ipynb"
-tags = ["Query Agent", "Integration"]
-integration = true
-description = "Shows how to integrate the Weaviate Query Agent as a tool within the Crew AI agent framework."
+notebook = "weaviate-features/batch/server-side-batching/server_side_batching.ipynb"
+title = "Import data with server-side batching"
+description = "Stream objects to Weaviate and let the server set the import rate, with no batch size to tune."
+docs = "page"
+section = "weaviate"
+slug = "server-side-batching"
+group = "ingest"
+tags = ["Batch import", "Ingestion"]
+verify = "ci"
+keys = []
+# colab = false: it connects to Weaviate running locally in Docker.
+colab = false
+
+# --- Docs pages: Operate ---
 
 [[recipe]]
-title = "Weaviate Query Agent with Haystack"
-notebook = "integrations/llm-agent-frameworks/haystack/haystack-query-agent-tool.ipynb"
-tags = ["Query Agent", "Integration"]
-integration = true
-description = "Demonstrates integrating the Weaviate Query Agent as a custom tool in the Haystack framework."
+notebook = "weaviate-features/add-named-vector/add-named-vector.ipynb"
+title = "Swap an embedding model with named vectors"
+description = "Add a named vector for a new embedding model to an existing collection and switch queries over without downtime."
+docs = "page"
+section = "weaviate"
+slug = "swap-embedding-model-named-vectors"
+group = "operate"
+tags = ["Named vectors", "Migration", "Ollama"]
+# manual: it needs Ollama on the host with all-minilm and nomic-embed-text, which CI does not provide.
+verify = "manual"
+keys = []
+# colab = false: it needs the Docker Compose stack in its folder and Ollama on the same machine.
+colab = false
 
 [[recipe]]
-title = "Weaviate Query Agent with LlamaIndex"
-notebook = "integrations/llm-agent-frameworks/llamaindex/agents/agent-workflow-with-weaviate-query-agent.ipynb"
-tags = ["Query Agent", "Integration"]
-integration = true
-description = "Illustrates how to incorporate the Weaviate Query Agent into agentic workflows built with LlamaIndex."
+notebook = "weaviate-features/quantization/rotational-quantization-rq4.ipynb"
+title = "Compress vectors with rotational quantization"
+description = "Turn on 4-bit RQ and measure how it changes memory use and recall."
+docs = "page"
+section = "weaviate"
+slug = "rotational-quantization"
+group = "operate"
+tags = ["Quantization", "RQ", "Compression"]
+verify = "ci"
+keys = []
 
 [[recipe]]
-title = "Generative search (RAG) with AWS Bedrock"
-notebook = "weaviate-features/model-providers/aws/rag_titan-text-express-v1_bedrock.ipynb"
-tags = ["Generative Search", "RAG", "AWS"]
-description = "Learn how to perform Retrieval-augmented generation (RAG) with AWS Bedrock."
+notebook = "weaviate-features/rbac/simple-rbac.ipynb"
+title = "Control access with roles and database users"
+description = "Create users and roles with role-based access control and check what each user can do."
+docs = "page"
+section = "weaviate"
+slug = "rbac"
+group = "operate"
+tags = ["RBAC", "Security"]
+verify = "ci"
+keys = []
+# colab = false: it needs the Docker Compose stack in its folder (RBAC and database users on).
+colab = false
 
 [[recipe]]
-title = "Generate new content with NVIDIA models and RAG"
-notebook = "weaviate-features/model-providers/nvidia/rag_llama_3.1_nemotron_51b_instruct.ipynb"
-tags = ["Generative Search", "RAG", "NVIDIA"]
-description = "Use an NVIDIA generative model with Weaviate to create new blog posts."
+notebook = "weaviate-features/multi-tenancy/multi-tenancy-automatic-tenant-creation.ipynb"
+title = "Create tenants automatically on import"
+description = "Let Weaviate create tenants on the fly when you import data for a tenant that does not exist yet."
+docs = "page"
+section = "weaviate"
+slug = "automatic-tenant-creation"
+group = "operate"
+tags = ["Multi-tenancy"]
+verify = "ci"
+keys = []
 
 [[recipe]]
-title = "Similarity Search with Cohere"
-notebook = "weaviate-features/model-providers/cohere/similarity_search_embed_multilingual_v2.0.ipynb"
-tags = ["Similarity Search", "Cohere"]
-description = "Perform semantic (similarity) search with Weaviate and Cohere."
+notebook = "weaviate-features/ttl/time-to-live.ipynb"
+title = "Expire data with time to live (TTL)"
+description = "Configure time to live on a collection so Weaviate deletes objects automatically once they expire."
+docs = "page"
+section = "weaviate"
+slug = "time-to-live"
+group = "operate"
+tags = ["Time-to-live", "Data lifecycle"]
+verify = "ci"
+keys = []
+# colab = false: it needs the Docker Compose stack in its folder (the TTL sweep schedule).
+colab = false
+
+# --- Ready to link from the docs later (renders nothing yet) ---
 
 [[recipe]]
-title = "RAG over PDFs with Contextual AI Parser and Weaviate"
-notebook = "integrations/data-platforms/contextual-ai/rag_over_pdfs_contextual_weaviate.ipynb"
-tags = ["RAG", "PDF Parsing", "Document Processing", "Contextual AI", "Integration"]
-integration = true
-description = "Learn how to build a powerful RAG pipeline using Contextual AI Parser for document parsing and Weaviate for vector search and generation."
+notebook = "weaviate-features/drop-vector-index/drop-vector-index.ipynb"
+title = "Drop a Vector Index in Weaviate"
+docs = "link-ready"
+keys = []
+
+[[recipe]]
+notebook = "weaviate-features/backup/incremental-backup.ipynb"
+title = "Let's ingest some content"
+docs = "link-ready"
+keys = []

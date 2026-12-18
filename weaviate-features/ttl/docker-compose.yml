@@ -1,0 +1,18 @@
+# Weaviate on the default ports, with the TTL sweeper running every minute.
+services:
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:1.41.3
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    ports: ["8080:8080", "50051:50051"]
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      CLUSTER_HOSTNAME: "node1"
+      DEFAULT_VECTORIZER_MODULE: "none"
+      # Since 1.36, Weaviate refuses to create a collection with TTL when this schedule is unset.
+      OBJECTS_TTL_DELETE_SCHEDULE: "* * * * *"
+    volumes:
+      - weaviate-data:/var/lib/weaviate
+
+volumes:
+  weaviate-data:

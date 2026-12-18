@@ -1,0 +1,79 @@
+# Runs the notebooks of a ci_plan.py plan, one job each. Called by recipes-ci.yml and
+# sync-docs.yml with `secrets: inherit`.
+#
+# A notebook only receives the keys its index.toml entry lists in `keys`. A passing run
+# uploads result-<artifact> (its tested-with result).
+
+name: Run recipe notebooks
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        description: JSON list from ci_plan.py
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  run:
+    name: Run ${{ matrix.item.notebook }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(inputs.plan) }}
+    env:
+      NOTEBOOK: ${{ matrix.item.notebook }}
+      ARTIFACT: ${{ matrix.item.artifact }}
+      COMPOSE: ${{ matrix.item.compose }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Start Weaviate
+        run: |
+          docker compose -f "$COMPOSE" up -d
+          for _ in $(seq 1 60); do
+            curl -fsS http://localhost:8080/v1/.well-known/ready && exit 0
+            sleep 5
+          done
+          docker compose -f "$COMPOSE" logs
+          exit 1
+
+      - name: Install runner
+        run: pip install -r .docs/requirements.txt
+
+      - name: Execute notebook
+        timeout-minutes: 35
+        # Only the keys the notebook declares are set, and only in this step.
+        env:
+          ANTHROPIC_API_KEY: ${{ contains(matrix.item.keys, 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ contains(matrix.item.keys, 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
+          COHERE_API_KEY: ${{ contains(matrix.item.keys, 'COHERE_API_KEY') && secrets.COHERE_API_KEY || '' }}
+          JINAAI_API_KEY: ${{ contains(matrix.item.keys, 'JINAAI_API_KEY') && secrets.JINAAI_API_KEY || '' }}
+          WEAVIATE_URL: ${{ contains(matrix.item.keys, 'WEAVIATE_URL') && secrets.WEAVIATE_URL || '' }}
+          WEAVIATE_API_KEY: ${{ contains(matrix.item.keys, 'WEAVIATE_API_KEY') && secrets.WEAVIATE_API_KEY || '' }}
+        run: python .docs/scripts/run_notebook.py "$NOTEBOOK" --out "run/$ARTIFACT"
+
+      - name: Upload result
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.item.artifact }}
+          path: run/${{ matrix.item.artifact }}/result.json
+
+      - name: Stop Weaviate
+        if: always()
+        run: docker compose -f "$COMPOSE" down -v

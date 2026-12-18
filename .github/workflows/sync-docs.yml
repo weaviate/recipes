@@ -1,0 +1,188 @@
+# Regenerates the docs = "page" recipes in weaviate/docs and opens or updates ONE pull request
+# on the branch `recipes-sync`. A docs maintainer merges it by hand: there is no auto-merge.
+# Every Monday (or on a manual run) it first runs every verify = "ci" page. Passing runs stamp the
+# "tested with" banner (Weaviate version, client version, date), and failed runs turn the workflow red.
+#
+# Secrets:
+#   ANTHROPIC_API_KEY, OPENAI_API_KEY, COHERE_API_KEY, JINAAI_API_KEY  provider keys for generative calls
+#   WEAVIATE_URL, WEAVIATE_API_KEY                                    Weaviate Cloud, for Weaviate Embeddings
+# A notebook only receives the keys its index.toml entry lists in `keys`.
+#
+# Secrets of the `docs-sync` environment (deployment branch: main only), not repository secrets:
+#   RECIPES_SYNC_APP_ID, RECIPES_SYNC_PRIVATE_KEY  GitHub App installed on weaviate/docs with
+#                                                  contents: write and pull-requests: write
+# A manual run from a branch other than main does nothing.
+
+name: Sync recipes to docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.ipynb"
+      - ".docs/**"
+      # Figures the pages copy into the docs.
+      - "**/*.png"
+      - "**/*.jpg"
+      - "**/*.jpeg"
+      - "**/*.gif"
+      - "**/*.svg"
+      - "**/*.webp"
+  schedule:
+    - cron: "0 5 * * 1"  # Mondays 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    # Forks have no secrets and must never open docs PRs.
+    if: >-
+      github.event_name != 'push' && github.repository == 'weaviate/recipes'
+      && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: plan
+        run: |
+          plan=$(python .docs/scripts/ci_plan.py --all-pages)
+          echo "plan: $plan"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    if: needs.plan.outputs.plan != '[]'
+    uses: ./.github/workflows/run-notebooks.yml
+    with:
+      plan: ${{ needs.plan.outputs.plan }}
+    secrets: inherit
+
+  sync:
+    needs: [plan, run]
+    # On push, plan and run are skipped. Otherwise sync after run, even when notebooks failed.
+    if: >-
+      !cancelled() && github.repository == 'weaviate/recipes'
+      && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || needs.plan.result == 'success')
+    runs-on: ubuntu-latest
+    environment: docs-sync
+    concurrency:
+      group: recipes-sync
+      cancel-in-progress: false
+    steps:
+      # The current tip of main, so a slow run never replaces a newer sync with older pages.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: recipes
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The tested-with results belong to github.sha. Use them only if that is still the tip.
+      - name: Pick the commit to sync
+        id: source
+        run: |
+          sha=$(git -C recipes rev-parse HEAD)
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          if [ "$sha" = "$GITHUB_SHA" ]; then
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main moved from $GITHUB_SHA to $sha during the run. Syncing $sha without new tested-with results."
+          fi
+
+      # weaviate/docs is public, so the checkout needs no token.
+      - uses: actions/checkout@v4
+        with:
+          repository: weaviate/docs
+          path: docs
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Only passing notebooks upload a result. The others keep their previous banner.
+      - name: Download tested-with results
+        if: steps.source.outputs.tested == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: results
+
+      # The open sync PR may hold tested-with results that are not merged into the docs yet.
+      # Start from its recipes.json so the sync keeps them.
+      - name: Keep tested-with values from the open sync PR
+        run: |
+          if git -C docs fetch --quiet --depth=1 origin "+refs/heads/recipes-sync:refs/remotes/origin/recipes-sync" 2>/dev/null; then
+            git -C docs show origin/recipes-sync:src/data/recipes.json > docs/src/data/recipes.json
+          fi
+
+      # One artifact downloads into results/ itself, several into results/<name>/.
+      - name: Sync pages
+        run: |
+          shopt -s nullglob globstar
+          results=(results/**/result.json)
+          args=(--docs-dir docs)
+          if [ ${#results[@]} -gt 0 ]; then
+            jq -s add "${results[@]}" > tested.json
+            cat tested.json
+            args+=(--tested-json tested.json)
+          fi
+          python recipes/.docs/scripts/sync_docs.py "${args[@]}"
+
+      - name: Write PR body
+        run: |
+          {
+            echo "Generated by the recipes sync from weaviate/recipes@$SOURCE_SHA."
+            echo "Do not edit these files here: edit the notebooks in weaviate/recipes."
+            echo
+            echo "### Notebooks"
+            echo
+            jq -r '.[] | "- [\(.title)](\(.github_url)) `\(.notebook)` at \(.source_sha[0:7]), tested: \(if .tested then "\(.tested.weaviate) / client \(.tested.client) on \(.tested.date)" else "not yet" end)"' docs/src/data/recipes.json
+            echo
+            echo "### Changed files"
+            echo
+            echo '```'
+            git -C docs status --short
+            echo '```'
+          } > pr-body.md
+
+      # Created here so the write token does not exist while the steps above run.
+      - uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        id: app-token
+        with:
+          app-id: ${{ secrets.RECIPES_SYNC_APP_ID }}
+          private-key: ${{ secrets.RECIPES_SYNC_PRIVATE_KEY }}
+          owner: weaviate
+          repositories: docs
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update the sync PR
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          path: docs
+          branch: recipes-sync
+          title: "Sync recipes from weaviate/recipes"
+          body-path: pr-body.md
+          commit-message: "Sync recipes from weaviate/recipes@${{ env.SOURCE_SHA }}"
+          add-paths: |
+            docs/weaviate/recipes
+            docs/query-agent/recipes
+            static/img/recipes
+            src/data/recipes.json
+            netlify.toml
+          delete-branch: true
