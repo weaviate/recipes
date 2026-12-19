@@ -5,8 +5,8 @@
 
 [[recipe]]
 notebook = "weaviate-features/model-providers/transformers/hybrid_search_transformers.ipynb"
-title = "Run hybrid search with a local Transformers model"
-description = "Combine keyword and vector search over data embedded by a local Transformers model, with no provider API calls."
+title = "Run hybrid search with local Transformers"
+description = "Run hybrid search in Weaviate with a local Transformers model and no API keys. Weight keyword and vector search, filter results and pass your own vector."
 docs = "page"
 section = "weaviate"
 slug = "hybrid-search-transformers"
@@ -20,8 +20,8 @@ colab = false
 
 [[recipe]]
 notebook = "weaviate-features/filter-strategies/filter-strategies.ipynb"
-title = "Compare filter strategies: sweeping, ACORN and PathSeer"
-description = "Compare the filtered vector search strategies on the same data and see when each one is faster."
+title = "Compare filter strategies: ACORN and PathSeer"
+description = "Compare the sweeping, ACORN and PathSeer filter strategies on filtered vector search, measure recall and latency, and tune the flat-search cutoff."
 docs = "page"
 section = "weaviate"
 slug = "filter-strategies"
@@ -32,8 +32,8 @@ keys = []
 
 [[recipe]]
 notebook = "weaviate-features/multi-vector/multi-vector-colipali-rag.ipynb"
-title = "Answer questions about PDFs with ColPali multi-vectors"
-description = "Search a collection of PDF pages with ColPali multi-vector embeddings and answer questions about them."
+title = "Run multimodal RAG on PDFs with ColPali"
+description = "Answer questions about PDF pages with multimodal RAG in Weaviate. Embed page images as ColPali-style multi-vectors with ColQwen2, with no OCR or chunking."
 docs = "page"
 section = "weaviate"
 slug = "multi-vector-colipali-rag"
@@ -44,8 +44,8 @@ keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
 
 [[recipe]]
 notebook = "weaviate-features/model-providers/weaviate/weaviate_embeddings_service.ipynb"
-title = "Embed and search data with Weaviate Embeddings"
-description = "Generate vector embeddings with Weaviate Embeddings on Weaviate Cloud and run hybrid search and RAG over them."
+title = "Embed and search with Weaviate Embeddings"
+description = "Vectorize data with Weaviate Embeddings on Weaviate Cloud, with no separate embedding provider, then run vector search, hybrid search, filters and RAG over it."
 docs = "page"
 section = "weaviate"
 slug = "weaviate_embeddings_service"
@@ -59,8 +59,8 @@ keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
 
 [[recipe]]
 notebook = "weaviate-features/model-providers/anthropic/rag_with_citations_anthropic_claude-3-5-sonnet.ipynb"
-title = "RAG with citations using Claude"
-description = "Retrieve passages from Weaviate and have Claude answer with citations that point back to them."
+title = "Build RAG with citations using Claude"
+description = "Get RAG answers that cite their sources. Retrieve Wikipedia passages with Weaviate hybrid search and send them to Claude with the Anthropic Citations API."
 docs = "page"
 section = "weaviate"
 slug = "rag-with-citations-claude"
@@ -74,7 +74,7 @@ keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WCD_API_KEY", "WCD_URL"]
 [[recipe]]
 notebook = "query-agent/query-agent-get-started.ipynb"
 title = "Get started with the Query Agent"
-description = "Build an e-commerce assistant with the Weaviate Query Agent that answers questions across several collections."
+description = "Build an e-commerce assistant with the Weaviate Query Agent that searches, filters and aggregates across several collections and answers follow-up questions."
 docs = "page"
 section = "query-agent"
 slug = "query-agent-get-started"
@@ -88,7 +88,7 @@ keys = ["WEAVIATE_API_KEY", "WEAVIATE_URL"]
 [[recipe]]
 notebook = "weaviate-features/batch/server-side-batching/server_side_batching.ipynb"
 title = "Import data with server-side batching"
-description = "Stream objects to Weaviate and let the server set the import rate, with no batch size to tune."
+description = "Import data into Weaviate with server-side batching. Stream lists, generators and large files at the server's pace, and compare with client-side batching."
 docs = "page"
 section = "weaviate"
 slug = "server-side-batching"
@@ -104,7 +104,7 @@ colab = false
 [[recipe]]
 notebook = "weaviate-features/add-named-vector/add-named-vector.ipynb"
 title = "Swap an embedding model with named vectors"
-description = "Add a named vector for a new embedding model to an existing collection and switch queries over without downtime."
+description = "Add a named vector for a new embedding model to a live collection, backfill it without downtime, compare both models on recall and switch queries over."
 docs = "page"
 section = "weaviate"
 slug = "swap-embedding-model-named-vectors"
@@ -119,7 +119,7 @@ colab = false
 [[recipe]]
 notebook = "weaviate-features/quantization/rotational-quantization-rq4.ipynb"
 title = "Compress vectors with rotational quantization"
-description = "Turn on 4-bit RQ and measure how it changes memory use and recall."
+description = "Compress vectors with rotational quantization (RQ) in Weaviate, measure recall with and without rescoring, and tune rescore_factor and centering."
 docs = "page"
 section = "weaviate"
 slug = "rotational-quantization"
@@ -130,8 +130,8 @@ keys = []
 
 [[recipe]]
 notebook = "weaviate-features/rbac/simple-rbac.ipynb"
-title = "Control access with roles and database users"
-description = "Create users and roles with role-based access control and check what each user can do."
+title = "Control access with RBAC roles and users"
+description = "Set up role-based access control (RBAC) in Weaviate. Create database users, give them roles scoped to specific collections, and check what each user can do."
 docs = "page"
 section = "weaviate"
 slug = "rbac"
@@ -145,7 +145,7 @@ colab = false
 [[recipe]]
 notebook = "weaviate-features/multi-tenancy/multi-tenancy-automatic-tenant-creation.ipynb"
 title = "Create tenants automatically on import"
-description = "Let Weaviate create tenants on the fly when you import data for a tenant that does not exist yet."
+description = "Create tenants on the fly with automatic tenant creation in Weaviate. Import objects for tenants that do not exist yet, in a batch or one insert, and list them."
 docs = "page"
 section = "weaviate"
 slug = "automatic-tenant-creation"
@@ -157,7 +157,7 @@ keys = []
 [[recipe]]
 notebook = "weaviate-features/ttl/time-to-live.ipynb"
 title = "Expire data with time to live (TTL)"
-description = "Configure time to live on a collection so Weaviate deletes objects automatically once they expire."
+description = "Expire data automatically with time to live (TTL) in Weaviate. Delete objects by creation time, after inactivity or by a date property, with no cleanup job."
 docs = "page"
 section = "weaviate"
 slug = "time-to-live"
