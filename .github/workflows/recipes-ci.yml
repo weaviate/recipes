@@ -1,10 +1,8 @@
 # Checks every pull request against the recipe contract (CONTRIBUTING.md).
 #
-# Secrets (repository secrets, withheld by GitHub on pull requests from forks):
-#   ANTHROPIC_API_KEY, OPENAI_API_KEY, COHERE_API_KEY, JINAAI_API_KEY  provider keys for generative calls
-#   WEAVIATE_URL, WEAVIATE_API_KEY                                    Weaviate Cloud, for Weaviate Embeddings
-# A notebook only receives the keys its index.toml entry lists in `keys`. On a fork PR, notebooks
-# that need keys are not run.
+# No secrets. A pull request, from a fork or from a branch of this repo, runs only the ci notebooks
+# without `keys`. The plan skips the others with a notice. They run on main, every week and on manual
+# runs (sync-docs.yml), with keys from the `docs-sync` environment.
 
 name: Recipes CI
 
@@ -30,18 +28,17 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
     env:
       BASE_REF: origin/${{ github.base_ref }}
-      IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
 
@@ -56,7 +53,8 @@ jobs:
       - name: Validate index.toml
         run: python .docs/scripts/validate_index.py
 
-      # A notebook whose file changed, or whose index entry is new or changed docs or verify.
+      # A notebook whose file changed, or whose index entry is new or changed a field the lint reads.
+      # Every docs page when the lint, the converter or recipes_index.py changed.
       - name: Lint affected notebooks (strict)
         run: python .docs/scripts/lint_notebooks.py --changed-from "$BASE_REF"
 
@@ -72,31 +70,31 @@ jobs:
 
       - name: Upload rendered pages
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: recipe-pages
           path: _site
           if-no-files-found: warn
 
+      # Pull request mode: notebooks with keys are skipped, one notice each.
       - name: Plan notebook runs
         id: plan
         run: |
-          args=(--changed-from "$BASE_REF")
-          if [ "$IS_FORK" = "true" ]; then args+=(--skip-keyed); fi
-          if ! plan=$(python .docs/scripts/ci_plan.py "${args[@]}" 2> skipped.txt); then
+          if ! out=$(python .docs/scripts/ci_plan.py --changed-from "$BASE_REF" 2> skipped.txt); then
             cat skipped.txt >&2
             exit 1
           fi
           while IFS= read -r line; do
             if [ -n "$line" ]; then echo "::notice::$line"; fi
           done < skipped.txt
+          plan=$(jq -c '.plain' <<< "$out")
           echo "plan: $plan"
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
+  # No `secrets:` and no keyed plan: a pull request run passes no secrets to the notebooks.
   execute:
     needs: checks
     if: needs.checks.outputs.plan != '[]' && needs.checks.outputs.plan != ''
     uses: ./.github/workflows/run-notebooks.yml
     with:
       plan: ${{ needs.checks.outputs.plan }}
-    secrets: inherit

@@ -1,7 +1,9 @@
+import json
+
 import pytest
 from conftest import git, page_entry, write_nb
 
-from ci_plan import changed_ci_entries
+from ci_plan import changed_ci_entries, plan, pull_request_plan, split
 from recipes_index import entries, load_index
 
 
@@ -54,3 +56,45 @@ def test_changed_ci_entries(ci_repo, change, expected):
     git(ci_repo, "checkout", "-q", "-b", "pr")
     change(ci_repo)
     assert selected(ci_repo) == expected
+
+
+# --- Keyed items: main only -------------------------------------------------
+
+ITEMS = [
+    {"notebook": "a.ipynb", "artifact": "weaviate-a", "keys": [], "compose": "c.yml"},
+    {"notebook": "b.ipynb", "artifact": "weaviate-b", "keys": ["OPENAI_API_KEY", "WEAVIATE_URL"], "compose": "c.yml"},
+]
+
+
+def test_a_keyed_item_lands_only_in_the_keyed_plan():
+    parts = split(ITEMS)
+    assert parts == {"plain": [ITEMS[0]], "keyed": [ITEMS[1]]}
+    assert json.loads(json.dumps(parts)) == parts
+
+
+def test_pull_requests_never_plan_keyed_items():
+    parts, notices = pull_request_plan(ITEMS)
+    assert parts == {"plain": [ITEMS[0]], "keyed": []}
+    assert notices == [
+        "Skipped b.ipynb: it needs OPENAI_API_KEY, WEAVIATE_URL. Pull requests get no API keys, "
+        "so recipes with keys run only on main, every week and on manual runs. Run it locally before you merge."
+    ]
+    assert pull_request_plan([ITEMS[0]]) == ({"plain": [ITEMS[0]], "keyed": []}, [])
+
+
+def test_a_changed_keyed_ci_entry_is_planned_on_main_but_not_on_pull_requests(ci_repo):
+    git(ci_repo, "checkout", "-q", "-b", "pr")
+    index = ci_repo / ".docs" / "index.toml"
+    index.write_text('["OPENAI_API_KEY"]'.join(index.read_text().rsplit("[]", 1)))
+    git(ci_repo, "add", "-A")
+    git(ci_repo, "commit", "-q", "-m", "keys")
+    ci = [e for e in entries(load_index(index)) if e.get("verify") == "ci"]
+
+    parts, notices = pull_request_plan(plan(changed_ci_entries(ci, "main", ci_repo), ci_repo))
+    assert parts == {"plain": [], "keyed": []}
+    assert len(notices) == 1 and notices[0].startswith("Skipped other/two.ipynb: it needs OPENAI_API_KEY.")
+
+    main = split(plan(ci, ci_repo))
+    assert [i["notebook"] for i in main["plain"]] == ["feat/one.ipynb"]
+    assert [(i["notebook"], i["keys"], i["compose"]) for i in main["keyed"]] == [
+        ("other/two.ipynb", ["OPENAI_API_KEY"], "other/compose.yml")]

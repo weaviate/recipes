@@ -10,11 +10,37 @@ Checks:
            than 5 generative call sites, or a `.generate.` query with `single_prompt` whose
            `limit` is above 5 or not a literal (one generative call per result) is an error.
   pin      docs = "page" notebooks: `pip install weaviate-client` without a version bound (warning).
+           verify = "ci" notebooks with `keys`: every package of every `%pip` or `!pip install` line
+           (pip3.12, `python3.12 -m pip`, `{sys.executable} -m pip`, a path to pip, `uv pip install`,
+           `uv add`, options before `install`, lines of a %%bash or %%sh cell) not pinned with `==`
+           to one version, and any `-r`, `-c` or `-e` source, is an error. So are another index
+           (`-i`, `--index-url`, `--extra-index-url`, `-f`, `--find-links`, PIP_INDEX_URL and the
+           like), conda or mamba installs, a `pip install` inside another shell command, and a
+           subprocess, os.system, pip.main or get_ipython() call whose own arguments name pip,
+           conda, mamba or uv. That call check cannot see aliases or commands built elsewhere.
+           These recipes receive API keys in CI. This replaces the warning for them. Exact pins
+           reduce the dependency risk, they do not remove it: dependencies of dependencies are not pinned.
+
+Shape checks, docs = "page" notebooks only (the skeleton in CONTRIBUTING.md, "Shape of a docs recipe"):
+  title      the first cell starts with one H1 equal to the index title, and it is the only H1. Error.
+  docs-link  the first cell has `Read this recipe in the [Weaviate docs](<page URL>).` Error.
+  lead-in    every code cell (empty ones skipped) follows a markdown cell with at least one line of
+             visible text: not a heading, image, HTML comment, horizontal rule or lone HTML tag. Error.
+  headings   the H2s Prerequisites, Set up, Clean up and Next steps, each once, compared on their
+             plain text (ATX or setext), Clean up and Next steps last, no numbered H2s ("1.",
+             "2)", "3:" or "Step 4"), no skipped heading levels. Error. Title Case H2s and H3s: warning.
+  next-steps at least 3 different docs pages linked under Next steps: https://docs.weaviate.io/<path>,
+             compared without query, fragment or trailing slash. Inline, HTML and reference links count. Error.
+  output     a rendered output block over 40 lines. The blocks are the converter's (output_blocks):
+             a cell's consecutive stdout chunks are one block, stderr is not shown. Error.
+  index      the index title over 45 characters or a description outside 140 to 160. Warning.
+  style      emoji in a markdown cell, or a byline under the H1. Warning.
 
 With no notebook arguments every notebook in the repo is linted, listed in the index or not.
 --changed-from lints the notebooks whose .ipynb changed since REF or whose index entry is new or
-changed its `docs` or `verify` value (strict in CI). --pages lints only the docs pages. The exit
-code is 1 when any error is found, unless --report-only.
+changed a field the lint reads (docs, verify, keys, title, description, section or slug), and every docs
+page when the lint, the converter or recipes_index.py changed (strict in CI). --pages lints only
+the docs pages. The exit code is 1 when any error is found, unless --report-only.
 """
 
 from __future__ import annotations
@@ -23,12 +49,15 @@ import argparse
 import io
 import json
 import re
+import shlex
 import sys
 import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import recipes_index as ri
+from notebook_converter import COLAB_BADGE_RES, COMMENT_RE, HTML_TAGS, fenced_lines, output_blocks, output_lines
 
 BANNED = (
     ("weaviate.Client(", re.compile(r"\bweaviate\.Client\(")),
@@ -83,6 +112,77 @@ MAX_GENERATIVE = 5
 GENERATE_QUERY_RE = re.compile(r"\.generate\.(?P<method>near_text|near_vector|near_object|near_image|near_media|hybrid|bm25|fetch_objects)\(")
 LIMIT_RE = re.compile(r"\blimit\s*=\s*(?P<val>[^,)\s]+)")
 PIP_CLIENT_RE = re.compile(r"pip install[^\n]*?\bweaviate-client(?:\[[^\]]*\])?(?P<spec>[<>=!~][^\s\"']*)?")
+# Options before the subcommand, each with an optional value: `-q`, `--index-url URL`.
+OPTS_BEFORE = r"(?:\s+-\S+(?:\s+(?!install\b|add\b)[^-\s]\S*)?)*"
+# The install command of a line: pip, pip3 or pip3.12 (a path to it too), `python3.12 -m pip`,
+# `{sys.executable} -m pip` or `uv pip`, with options before `install`. Or `uv add`.
+PIP_CMD = (r"(?:sudo\s+)?(?:[A-Za-z_]\w*=\S*\s+)*"  # sudo and VAR=value prefixes
+           r"(?:(?:[\"']?\{sys\.executable\}[\"']?|(?:\S*/)?python(?:\d+(?:\.\d+)?)?)\s+-m\s+|(?:\S*/)?uv\s+(?=pip\b))?"
+           r"(?:(?:\S*/)?pip(?:\d+(?:\.\d+)?)?(?P<pre>{OPTS})\s+install\b|(?:\S*/)?uv(?P<pre_uv>{OPTS})\s+add\b)".replace("{OPTS}", OPTS_BEFORE))
+# A `%pip` or `!` install line. In a %%bash or %%sh cell, every line is a shell line.
+PIP_LINE_RE = re.compile(r"^\s*[%!]\s*" + PIP_CMD + r"(?P<args>.*)$")
+SHELL_PIP_LINE_RE = re.compile(r"^\s*" + PIP_CMD + r"(?P<args>.*)$")
+SHELL_CELL_RE = re.compile(r"^\s*%%(?:bash|sh|script\s+(?:ba)?sh)\b")
+# A conda or mamba install, which the exact-pin rule does not accept.
+CONDA_LINE_RE = re.compile(r"^\s*(?:[%!]\s*)?(?:sudo\s+)?(?:\S*/)?(?:conda|mamba|micromamba)\s+(?:-\S+\s+)*install\b")
+# `pip install` anywhere in a shell line, for installs the line patterns above do not parse
+# (`!echo $(pip install x)`, `!cd d && pip install x`).
+ANY_PIP_INSTALL_RE = re.compile(r"\b(?:pip\d*(?:\.\d+)?|uv)" + OPTS_BEFORE + r"\s+(?:install|add)\b")
+# Python calls that can run pip: subprocess, os.system, os.popen, os.exec*, os.spawn*, pip.main and
+# IPython's system and magic calls. The check reads the call's own arguments only: it cannot see an
+# alias (`from subprocess import run`), a command built in a variable or another cell, or runpy.
+SHELL_CALL_RE = re.compile(r"\b(?:subprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)"
+                           r"|os\.(?:system|popen|exec\w*|spawn\w*)|pip\.main|get_ipython\(\)\.(?:system|run_line_magic|run_cell_magic))\s*\(")
+INSTALLER_RE = re.compile(r"\b(?:pip\d*(?:\.\d+)?|conda|mamba|uv)\b")
+# Settings that point pip or uv at another index.
+INDEX_ENV_RE = re.compile(r"\b(?:PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINKS|UV_INDEX_URL|UV_EXTRA_INDEX_URL"
+                          r"|UV_INDEX|UV_DEFAULT_INDEX|UV_FIND_LINKS)\b")
+EXACT_PIN_RE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==(?P<version>[A-Za-z0-9.+!_-]+)$")
+# pip and uv options that take packages from somewhere other than the default index.
+PIP_INDEX_OPTIONS = {"-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--index", "--default-index"}
+# pip options followed by a value that is not a package.
+PIP_VALUE_OPTIONS = {"-t", "--target", "--prefix", "--root", "--upgrade-strategy", "--platform", "--python-version",
+                     "--implementation", "--abi", "--only-binary", "--no-binary", "--progress-bar", "--src"}
+# pip options whose value is a requirement source the lint cannot check.
+PIP_SOURCE_OPTIONS = {"-r", "--requirement", "-c", "--constraint", "-e", "--editable"}
+# The same options in their one-letter form, for clusters such as `-qUi URL`.
+SHORT_INDEX, SHORT_SOURCE, SHORT_VALUE = "if", "rce", "t"
+DEFAULT_INDEX_MSG = "packages must come from the default index (PyPI)"
+
+# --- Shape of a docs page ---
+
+HEADING_RE = re.compile(r"^ {0,3}(?P<hashes>#{1,6})[ \t]+(?P<text>.*?)(?:[ \t]+#+)?[ \t]*$")
+REQUIRED_H2 = ("Prerequisites", "Set up", "Clean up", "Next steps")
+SETEXT_RE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+# Lines a setext underline does not turn into a heading: list items, quotes and table rows.
+NOT_PARAGRAPH_RE = re.compile(r"^\s*(?:[-*+][ \t]|\d+[.)][ \t]|>|\|)")
+# "1. Run", "2) Run", "3: Run" or "Step 4". Not "3 ways to search" or "1:1 mapping".
+NUMBERED_RE = re.compile(r"^(?:\d+(?:\.\d+)*[.):](?:\s|$)|step\s*\d+\b)", re.IGNORECASE)
+INLINE_URL_RE = re.compile(r"\]\(\s*<?(https?://[^)\s>]*)|href=[\"']([^\"']*)")
+REF_DEF_RE = re.compile(r"^ {0,3}\[(?P<label>[^\]]+)\]:[ \t]*<?(?P<url>[^\s>]+)>?")
+REF_USE_RE = re.compile(r"\[(?P<text>[^\]]*)\]\[(?P<label>[^\]]*)\]")
+MIN_NEXT_STEPS = 3
+MAX_OUTPUT_LINES = 40
+TITLE_MAX = 45
+DESCRIPTION_RANGE = (140, 160)
+EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B50\u2B55\uFE0F]")
+# "By Jane Doe", "Author: Jane", "Notebook author: Jane", "Written by Jane" or "Authored by Jane".
+# Not a sentence such as "By default, ...", "By Weaviate, a vector DB." or "Authors and roles are ...".
+BYLINE_RE = re.compile(
+    r"^[*_\s]*(?:(?i:(?:\w+[ \t]+)?authors?[*_]*[ \t]*:|(?:written|authored|created)[ \t]+by[ \t]+[*_]*\S)"
+    r"|By[*_]*[ \t]+[*_]*(?:[@\[]|[A-Z][\w.'’-]*[ \t]+[A-Z]))"
+)
+# A line with no visible text: an image, a lone HTML tag or a horizontal rule. A `<placeholder>` is text.
+NON_TEXT_LINE_RE = re.compile(
+    r"^\s*(?:!\[[^\]]*\]\([^)]*\)|</?(?i:" + "|".join(sorted(HTML_TAGS)) + r")\b[^>]*>|([-*_])(?:[ \t]*\1){2,})\s*$"
+)
+# Capitalised words that may stay capitalised in a sentence-case heading.
+PROPER_NOUNS = {
+    "Weaviate", "Cloud", "Embeddings", "Embedded", "Query", "Transformation", "Personalization", "Agent", "Agents",
+    "Hugging", "Face", "Colab", "Google", "Docker", "Compose", "Python", "TypeScript", "Claude", "Anthropic",
+    "Ollama", "Cohere", "Gemini", "Mistral", "Jina", "Voyage", "Nvidia", "Azure", "Amazon", "Bedrock",
+    "Transformers", "English", "Llama", "Kubernetes", "Helm", "Jupyter", "Markdown", "Wikipedia", "Console",
+}
 
 
 @dataclass
@@ -169,6 +269,91 @@ def single_prompt_fanout(code: str) -> list[str]:
     return problems
 
 
+def split_args(text: str) -> list[str]:
+    try:
+        return shlex.split(text, comments=True)
+    except ValueError:  # unbalanced quotes
+        return [text.strip()]
+
+
+def pip_install_args(src: str) -> list[list[str]]:
+    """The arguments of each pip install line in a code cell, with `\\` continuations joined.
+
+    Options before `install` come first. In a %%bash or %%sh cell, lines need no `!`.
+    """
+    lines = src.replace("\\\r\n", " ").replace("\\\n", " ").splitlines()
+    line_re = SHELL_PIP_LINE_RE if lines and SHELL_CELL_RE.match(lines[0]) else PIP_LINE_RE
+    out = []
+    for line in lines:
+        m = line_re.match(line)
+        if m:
+            out.append(split_args(m.group("pre") or m.group("pre_uv") or "") + split_args(m.group("args")))
+    return out
+
+
+def short_option(arg: str) -> tuple[str, bool] | None:
+    """For a cluster of one-letter options such as `-qUi`, the kind of the first one that takes a
+    value ("index", "source" or "value") and whether its value is the next argument."""
+    if not re.match(r"^-[A-Za-z]", arg):
+        return None
+    for i, ch in enumerate(arg[1:], start=1):
+        for kind, letters in (("index", SHORT_INDEX), ("source", SHORT_SOURCE), ("value", SHORT_VALUE)):
+            if ch in letters:
+                return kind, i == len(arg) - 1
+    return None
+
+
+def install_problems(src: str) -> list[tuple[str, str]]:
+    """Problems with how a code cell installs packages, as (kind, text): "pin" for a requirement that
+    is not `name==version` or `name[extras]==version` (text is the requirement), "index" for another
+    index (text is the option), "other" for an install the lint cannot check (text is the reason)."""
+    problems = []
+    for args in pip_install_args(src):
+        skip_next = False
+        for arg in args:
+            if skip_next:
+                skip_next = False
+                continue
+            option = arg.split("=", 1)[0]
+            short = short_option(arg) if not arg.startswith("--") else None
+            if option in PIP_INDEX_OPTIONS or (short and short[0] == "index"):
+                problems.append(("index", f"`{arg}`"))
+                skip_next = "=" not in arg if short is None else short[1]
+            elif option in PIP_SOURCE_OPTIONS or (short and short[0] == "source"):
+                problems.append(("pin", f"`{arg}`" + ("" if "=" in arg else " <file or path>")))
+                skip_next = "=" not in arg if short is None else short[1]
+            elif option in PIP_VALUE_OPTIONS or (short and short[0] == "value"):
+                skip_next = "=" not in arg if short is None else short[1]
+            elif arg.startswith("-"):
+                continue
+            elif not EXACT_PIN_RE.match(arg):
+                problems.append(("pin", f"`{arg}`"))
+
+    lines = src.replace("\\\r\n", " ").replace("\\\n", " ").splitlines()
+    shell_cell = bool(lines) and SHELL_CELL_RE.match(lines[0])
+    line_re = SHELL_PIP_LINE_RE if shell_cell else PIP_LINE_RE
+    for line in lines[1:] if shell_cell else lines:
+        if not (shell_cell or re.match(r"^\s*[%!]", line)) or line.lstrip().startswith("#"):
+            continue
+        if CONDA_LINE_RE.match(line):
+            problems.append(("other", f"`{line.strip()}` installs with conda or mamba. Use `%pip install` with exact pins"))
+        elif not line_re.match(line) and ANY_PIP_INSTALL_RE.search(line):
+            problems.append(("other", f"`{line.strip()}` installs in a form the lint cannot check. Use a plain `%pip install` line"))
+    code = strip_comments(src)
+    if not shell_cell:
+        for m in SHELL_CALL_RE.finditer(code):
+            if INSTALLER_RE.search(call_args(code, m.end() - 1)):
+                problems.append(("other", f"`{m.group(0)}` runs an installer. Use a `%pip install` line with exact pins"))
+    for m in INDEX_ENV_RE.finditer(code):
+        problems.append(("index", f"`{m.group(0)}`"))
+    return problems
+
+
+def unpinned_packages(src: str) -> list[str]:
+    """Each requirement in the cell's pip install lines that is not `name==version` or `name[extras]==version`."""
+    return [text for kind, text in install_problems(src) if kind == "pin"]
+
+
 def find_secrets(text: str) -> list[str]:
     hits = []
     for name, pat in SECRETS:
@@ -192,6 +377,7 @@ def lint(path: str, entry: dict | None, root: Path) -> Result:
         res.findings.append(Finding("error", "parse", f"cannot read notebook: {exc}"))
         return res
     is_page = res.docs == "page"
+    keyed_ci = res.verify == "ci" and bool(entry.get("keys"))
     generative = 0
     for i, cell in enumerate(nb.get("cells", [])):
         src = ri.cell_source(cell)
@@ -216,13 +402,248 @@ def lint(path: str, entry: dict | None, root: Path) -> Result:
                 generative += len(GENERATIVE_RE.findall(code))
                 for problem in single_prompt_fanout(code):
                     res.findings.append(Finding("error", "budget", problem, i))
-            if is_page:
+            if keyed_ci:
+                for kind, text in install_problems(src):
+                    if kind == "pin":
+                        msg = (f"{text} is not pinned to an exact version with `==`. "
+                               "This recipe receives API keys in CI, so every package it installs needs an exact pin")
+                    elif kind == "index":
+                        msg = f"{text}: {DEFAULT_INDEX_MSG}, because this recipe receives API keys in CI"
+                    else:
+                        msg = f"{text}. This recipe receives API keys in CI"
+                    res.findings.append(Finding("error", "pin", msg, i))
+            elif is_page:
                 for m in PIP_CLIENT_RE.finditer(src):
                     if not m.group("spec") or "<" not in m.group("spec"):
                         res.findings.append(Finding("warning", "pin", "pin weaviate-client with a lower and upper bound, e.g. \"weaviate-client>=4.18,<5\"", i))
     if res.verify == "ci" and generative > MAX_GENERATIVE:
         res.findings.append(Finding("error", "budget", f"{generative} generative call sites (CI budget is {MAX_GENERATIVE})"))
+    if is_page:
+        res.findings.extend(shape(nb.get("cells", []), entry))
     return res
+
+
+def visible_markdown(source: str) -> str:
+    """A markdown cell without its HTML comments, as the converter drops them. Code fences are kept."""
+    lines = source.split("\n")
+    flags = fenced_lines(lines)[0]
+    fenced = iter([line for line, f in zip(lines, flags) if f])
+    masked = COMMENT_RE.sub("", "\n".join("\x01" if f else line for line, f in zip(lines, flags)))
+    return re.sub("\x01", lambda _: next(fenced), masked)
+
+
+def cell_lines(source: str) -> list[tuple[str, str, int, str]]:
+    """(kind, line, level, text) for each visible line of a markdown cell.
+
+    kind is "fenced", "blank", "heading" (level and text set), "underline" (the rest of a setext
+    heading) or "text".
+    """
+    lines = visible_markdown(source).split("\n")
+    out: list[tuple[str, str, int, str]] = []
+    for line, fenced in zip(lines, fenced_lines(lines)[0]):
+        if fenced:
+            out.append(("fenced", line, 0, ""))
+        elif not line.strip():
+            out.append(("blank", line, 0, ""))
+        elif m := HEADING_RE.match(line):
+            out.append(("heading", line, len(m.group("hashes")), m.group("text").strip()))
+        elif SETEXT_RE.match(line) and out and out[-1][0] == "text" and not NOT_PARAGRAPH_RE.match(out[-1][1]):
+            # The paragraph above the underline is the heading.
+            start = len(out)
+            while start and out[start - 1][0] == "text":
+                start -= 1
+            para = [o[1] for o in out[start:]]
+            level = 1 if line.strip()[0] == "=" else 2
+            out[start:] = [("heading", para[0], level, " ".join(p.strip() for p in para))] + [("underline", p, 0, "") for p in para[1:]]
+            out.append(("underline", line, 0, ""))
+        else:
+            out.append(("text", line, 0, ""))
+    return out
+
+
+def markdown_lines(cells: list):
+    """(cell, kind, line, level, text) for every line of the markdown cells (see cell_lines)."""
+    for i, cell in enumerate(cells):
+        if cell.get("cell_type") == "markdown":
+            for kind, line, level, text in cell_lines(ri.cell_source(cell)):
+                yield i, kind, line, level, text
+
+
+def headings(cells: list) -> list[tuple[int, int, str]]:
+    """(cell, level, text) of every ATX or setext heading in markdown cells, outside code fences and comments."""
+    return [(i, level, text) for i, kind, _, level, text in markdown_lines(cells) if kind == "heading"]
+
+
+def text_lines(source: str) -> list[str]:
+    """Lines of a markdown cell with visible text: not blank, a heading, fenced code, a comment,
+    an image, a lone HTML tag or a horizontal rule."""
+    return [line for kind, line, _, _ in cell_lines(source) if kind == "text" and not NON_TEXT_LINE_RE.match(line)]
+
+
+def plain_heading(text: str) -> str:
+    """Heading text without markup: code spans, links, HTML tags, emphasis and `{#id}` anchors."""
+    text = re.sub(r"`[^`]*`", "code", text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\{#[^}]*\}", "", text)
+    return " ".join(re.sub(r"<[^>]+>|[*_]", "", text).split())
+
+
+def docs_page(url: str) -> str | None:
+    """The path of the docs page a URL points at, without query, fragment or trailing slash.
+    None when the URL is not a page on https://docs.weaviate.io."""
+    parts = urlsplit(url.strip())
+    path = parts.path.rstrip("/")
+    if parts.scheme != "https" or parts.netloc.lower() != "docs.weaviate.io" or not path:
+        return None
+    return path
+
+
+def title_case_words(text: str) -> list[str]:
+    """The capitalised words of a heading written in Title Case, else [].
+
+    Flags a heading only when at least two words after the first are capitalised and not known
+    proper nouns, and no word of four or more letters is lowercase. A word after a colon starts
+    a new clause and is skipped. Product names outside PROPER_NOUNS can still trip it, so it warns.
+    """
+    words, caps, lower, first = re.findall(r"[A-Za-z][\w'’-]*|:", plain_heading(text)), [], [], True
+    for w in words:
+        if w == ":" or first:
+            first = w == ":"
+            continue
+        if re.fullmatch(r"[A-Z][a-z]+(?:[-'’][A-Za-z]+)*", w) and w.split("-")[0] not in PROPER_NOUNS:
+            caps.append(w)
+        elif len(w) >= 4 and w[0].islower():
+            lower.append(w)
+    return caps if len(caps) >= 2 and not lower else []
+
+
+def output_line_counts(cell: dict) -> list[tuple[str, int]]:
+    """(kind, lines) for each text block the converter renders from a code cell's outputs."""
+    return [(b.kind, len(output_lines(b.text))) for b in output_blocks(cell.get("outputs", []))
+            if b.kind in ("stdout", "error", "text result")]
+
+
+def shape(cells: list, entry: dict) -> list[Finding]:
+    """The docs page skeleton (CONTRIBUTING.md, "Shape of a docs recipe")."""
+    out: list[Finding] = []
+
+    def err(check: str, msg: str, cell: int | None = None) -> None:
+        out.append(Finding("error", check, msg, cell))
+
+    def warn(check: str, msg: str, cell: int | None = None) -> None:
+        out.append(Finding("warning", check, msg, cell))
+
+    title = entry.get("title", "")
+    hs = headings(cells)
+
+    # Title: the first cell starts with the H1. A Colab badge above it is allowed.
+    first = ri.cell_source(cells[0]) if cells and cells[0].get("cell_type") == "markdown" else None
+    first_lines = []
+    if first is not None:
+        for pat in COLAB_BADGE_RES:
+            first = pat.sub("", first)
+        first_lines = [line for line in first.split("\n") if line.strip()]
+    h1 = HEADING_RE.match(first_lines[0]) if first_lines else None
+    if not h1 or len(h1.group("hashes")) != 1:
+        err("title", f'the first cell must be markdown that starts with the title as an H1: "# {title}"', 0)
+    else:
+        if h1.group("text").strip() != title:
+            err("title", f'H1 "{h1.group("text").strip()}" differs from the index title "{title}"', 0)
+        if len(first_lines) > 1 and BYLINE_RE.match(first_lines[1]):
+            warn("style", f"byline under the H1: `{first_lines[1].strip()[:60]}`. Recipes have no byline or author line", 0)
+    for cell, _, text in [h for h in hs if h[1] == 1][1:]:
+        err("title", f'more than one H1: "# {text}". Use H2 for sections', cell)
+
+    # The docs link in the first cell.
+    want = ri.page_url(entry) if entry.get("section") and entry.get("slug") else None
+    links = [m.group("url") for line in (first or "").split("\n") if (m := ri.DOCS_LINK_RE.match(line))]
+    if not links:
+        err("docs-link", f"the first cell needs the line `Read this recipe in the [Weaviate docs]({want}).` under the intro", 0)
+    elif want and links[0] != want:
+        err("docs-link", f"the docs link points at {links[0]}, the page is {want}", 0)
+
+    # Every code cell follows a markdown lead-in with text.
+    for i, cell in enumerate(cells):
+        src = ri.cell_source(cell)
+        if cell.get("cell_type") != "code" or not src.strip():
+            continue
+        j = i - 1
+        while j >= 0 and cells[j].get("cell_type") == "code" and not ri.cell_source(cells[j]).strip():
+            j -= 1  # an empty code cell renders nothing
+        prev = cells[j] if j >= 0 else None
+        if prev is None or prev.get("cell_type") != "markdown":
+            why = "it is the first cell" if prev is None else f"the cell before it is a {prev.get('cell_type')} cell"
+        elif not text_lines(ri.cell_source(prev)):
+            why = "the markdown cell before it has no visible text, only headings, images, comments or rules"
+        else:
+            continue
+        line = next(ln for ln in src.split("\n") if ln.strip()).strip()
+        err("lead-in", f"code cell `{line[:60]}` needs a lead-in: {why}. Say what the cell does and why in 1 to 3 sentences", i)
+
+    # Headings.
+    h2s = [(cell, text) for cell, level, text in hs if level == 2]
+    names = [plain_heading(text) for _, text in h2s]
+    for req in REQUIRED_H2:
+        if req not in names:
+            near = next((n for n in names if n.lower().replace(" ", "") == req.lower().replace(" ", "")), None)
+            err("headings", f'missing the H2 "## {req}"' + (f' (found "## {near}": write it exactly)' if near else ""))
+        elif (n := names.count(req)) > 1:
+            second = [cell for (cell, _), name in zip(h2s, names) if name == req][1]
+            err("headings", f'the H2 "## {req}" appears {n} times, keep one', second)
+    if "Clean up" in names and "Next steps" in names and names[-2:] != ["Clean up", "Next steps"]:
+        err("headings", f'the last two H2s must be "Clean up" then "Next steps", found "{" then ".join(names[-2:])}"')
+    for cell, text in h2s:
+        if NUMBERED_RE.match(plain_heading(text)):
+            err("headings", f'numbered H2 "## {text}": headings are not numbered, start with a verb', cell)
+    prev_level = 1
+    for cell, level, text in hs:
+        if level > prev_level + 1:
+            err("headings", f'heading skips a level, H{prev_level} to H{level}: "{"#" * level} {text}"', cell)
+        prev_level = level
+    for cell, level, text in hs:
+        if level in (2, 3) and (caps := title_case_words(text)):
+            warn("style", f'"{"#" * level} {text}" is in Title Case, use sentence case ({", ".join(caps)})', cell)
+
+    # Next steps: links to the docs, from its H2 to the next H1 or H2.
+    if "Next steps" in names:
+        start = h2s[names.index("Next steps")][0]
+        section, inside = [], False
+        for _, kind, line, level, text in markdown_lines(cells[start:]):
+            if kind == "heading" and level <= 2:
+                if inside:
+                    break
+                inside = plain_heading(text) == "Next steps"
+            elif inside and kind == "text":
+                section.append(line)
+        defs = {m.group("label").lower(): m.group("url") for _, kind, line, _, _ in markdown_lines(cells)
+                if kind == "text" and (m := REF_DEF_RE.match(line))}
+        urls = [a or b for line in section for a, b in INLINE_URL_RE.findall(line)]
+        urls += [m.group("url") for line in section if (m := REF_DEF_RE.match(line))]
+        urls += [defs.get((m.group("label") or m.group("text")).lower(), "") for line in section for m in REF_USE_RE.finditer(line)]
+        pages = {p for u in urls if (p := docs_page(u))}
+        if len(pages) < MIN_NEXT_STEPS:
+            err("next-steps", f'"Next steps" links to {len(pages)} different pages on {ri.DOCS_SITE}/, it needs at least {MIN_NEXT_STEPS}', start)
+
+    # Output size.
+    for i, cell in enumerate(cells):
+        if cell.get("cell_type") == "code":
+            for kind, n in output_line_counts(cell):
+                if n > MAX_OUTPUT_LINES:
+                    err("output", f"{kind} output is {n} lines, keep it to {MAX_OUTPUT_LINES} or fewer", i)
+
+    # Emoji.
+    for i, cell in enumerate(cells):
+        if cell.get("cell_type") == "markdown" and (m := EMOJI_RE.search(ri.cell_source(cell))):
+            warn("style", f"emoji {m.group(0)!r} in a markdown cell. Recipes use no emoji", i)
+
+    # The index entry.
+    if len(title) > TITLE_MAX:
+        warn("index", f"the title is {len(title)} characters, keep it to {TITLE_MAX} or fewer")
+    desc = entry.get("description", "")
+    lo, hi = DESCRIPTION_RANGE
+    if not lo <= len(desc) <= hi:
+        warn("index", f"the description is {len(desc)} characters, write {lo} to {hi}")
+    return out
 
 
 def table(results: list[Result], show_all: bool) -> str:
@@ -250,7 +671,7 @@ def main() -> int:
     if args.notebooks:
         targets = [ri.repo_path(p) for p in args.notebooks]
     elif args.changed_from:
-        targets = ri.affected_notebooks(args.changed_from, root)
+        targets = ri.strict_lint_notebooks(args.changed_from, root)
     elif args.pages:
         targets = sorted(e["notebook"] for e in by_nb.values() if e["docs"] == "page")
     else:

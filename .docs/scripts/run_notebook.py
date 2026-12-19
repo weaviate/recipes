@@ -9,6 +9,9 @@ The Weaviate version comes from the line the template's connection cell prints:
   Connected: True, Weaviate 1.41.3
 A run whose output has no such line fails. On success DIR/result.json is
 {"<section>/<slug>": {"weaviate", "client", "date"}}.
+
+Everything it prints from the notebook run first has the values of the CI key variables (KEY_VARS)
+and the host of WEAVIATE_URL replaced with ***, because log masking only hides exact values.
 """
 
 from __future__ import annotations
@@ -16,17 +19,33 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import sys
 import tempfile
 from importlib import metadata
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import recipes_index as ri
 
 # The line the template's connection cell prints. The version part must look like X.Y.Z[-suffix].
 CONNECTED_RE = re.compile(r"^Connected: True, Weaviate (?P<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$", re.M)
 CONNECTED_LINE = "print(f\"Connected: {client.is_ready()}, Weaviate {client.get_meta()['version']}\")"
+# The keys CI can give a notebook (CONTRIBUTING.md, "Keys and CI").
+KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "COHERE_API_KEY", "JINAAI_API_KEY", "WEAVIATE_URL", "WEAVIATE_API_KEY")
+MAX_ERROR_CHARS = 2000
+
+
+def redact(text: str) -> str:
+    """Replace each non-empty key value in the environment, and the host of WEAVIATE_URL, with ***."""
+    values = {os.environ.get(name, "") for name in KEY_VARS}
+    url = os.environ.get("WEAVIATE_URL", "")
+    if url:
+        values.add(urlsplit(url if "://" in url else f"https://{url}").hostname or "")
+    for value in sorted(values - {""}, key=len, reverse=True):  # longest first, so a URL goes before its host
+        text = text.replace(value, "***")
+    return text
 
 
 def weaviate_version(executed: Path) -> str | None:
@@ -74,7 +93,8 @@ def main() -> int:
                 progress_bar=False,
             )
         except Exception as exc:
-            print(f"FAILED {notebook}: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
+            # Redact before cutting, so a cut never leaves part of a key.
+            print(f"FAILED {notebook}: {type(exc).__name__}: {redact(str(exc))[:MAX_ERROR_CHARS]}", file=sys.stderr)
             return 1
         weaviate = weaviate_version(executed)
 
@@ -91,7 +111,7 @@ def main() -> int:
     }
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    print(f"PASSED {notebook}: {json.dumps(result)}")
+    print(redact(f"PASSED {notebook}: {json.dumps(result)}"))
     return 0
 
 

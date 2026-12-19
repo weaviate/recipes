@@ -1,8 +1,22 @@
-# Runs the notebooks of a ci_plan.py plan, one job each. Called by recipes-ci.yml and
-# sync-docs.yml with `secrets: inherit`.
+# Runs the notebooks of a ci_plan.py plan, one job each. A passing run uploads
+# result-<artifact> (its tested-with result).
 #
-# A notebook only receives the keys its index.toml entry lists in `keys`. A passing run
-# uploads result-<artifact> (its tested-with result).
+# Two jobs, so a notebook without keys never runs next to a secret:
+#   run        the "plain" items. No environment and no secret references.
+#   run-keyed  the "keyed" items. Environment `docs-sync`, only on a scheduled or manual run of
+#              weaviate/recipes from main. Each notebook gets only the keys its index.toml entry
+#              lists in `keys`, and only in the execute step.
+# Setting only the listed keys limits accidental exposure. It is not isolation from hostile code:
+# code in the run-keyed job can read every secret that job receives.
+#
+# This workflow receives only the secrets that its caller passes by name (`on.workflow_call.secrets`).
+# recipes-ci.yml (pull requests) passes none and no keyed plan. sync-docs.yml (main) passes the six
+# keys. A called workflow gets no environment secret that its caller does not pass, so run-keyed
+# does not receive the GitHub App secrets that share the `docs-sync` environment.
+#
+# Admin setup (.docs/README.md, "CI keys"): the six keys are secrets of the environment `docs-sync`,
+# whose deployment branches are "Selected branches and tags" with one rule of type Branch for `main`.
+# Never store them as repository or organization secrets.
 
 name: Run recipe notebooks
 
@@ -10,9 +24,28 @@ on:
   workflow_call:
     inputs:
       plan:
-        description: JSON list from ci_plan.py
+        description: JSON list of items without keys (ci_plan.py "plain")
         type: string
         required: true
+      keyed-plan:
+        description: JSON list of items that need keys (ci_plan.py "keyed"). Main only.
+        type: string
+        required: false
+        default: "[]"
+    # Passed by sync-docs.yml for run-keyed. recipes-ci.yml passes none.
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+      OPENAI_API_KEY:
+        required: false
+      COHERE_API_KEY:
+        required: false
+      JINAAI_API_KEY:
+        required: false
+      WEAVIATE_URL:
+        required: false
+      WEAVIATE_API_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -24,6 +57,7 @@ defaults:
 jobs:
   run:
     name: Run ${{ matrix.item.notebook }}
+    if: inputs.plan != '[]' && inputs.plan != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -35,11 +69,11 @@ jobs:
       ARTIFACT: ${{ matrix.item.artifact }}
       COMPOSE: ${{ matrix.item.compose }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -58,7 +92,65 @@ jobs:
 
       - name: Execute notebook
         timeout-minutes: 35
-        # Only the keys the notebook declares are set, and only in this step.
+        run: python .docs/scripts/run_notebook.py "$NOTEBOOK" --out "run/$ARTIFACT"
+
+      - name: Upload result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: result-${{ matrix.item.artifact }}
+          path: run/${{ matrix.item.artifact }}/result.json
+
+      - name: Stop Weaviate
+        if: always()
+        run: docker compose -f "$COMPOSE" down -v
+
+  run-keyed:
+    name: Run ${{ matrix.item.notebook }} (keys)
+    # The environment's branch policy is the real fence. These conditions keep a pull request or a
+    # run from another branch from requesting the environment at all.
+    if: >-
+      inputs.keyed-plan != '[]' && inputs.keyed-plan != ''
+      && github.repository == 'weaviate/recipes' && github.ref == 'refs/heads/main'
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: docs-sync
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(inputs.keyed-plan) }}
+    env:
+      NOTEBOOK: ${{ matrix.item.notebook }}
+      ARTIFACT: ${{ matrix.item.artifact }}
+      COMPOSE: ${{ matrix.item.compose }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Start Weaviate
+        run: |
+          docker compose -f "$COMPOSE" up -d
+          for _ in $(seq 1 60); do
+            curl -fsS http://localhost:8080/v1/.well-known/ready && exit 0
+            sleep 5
+          done
+          docker compose -f "$COMPOSE" logs
+          exit 1
+
+      - name: Install runner
+        run: pip install -r .docs/requirements.txt
+
+      - name: Execute notebook
+        timeout-minutes: 35
+        # Only the keys the notebook declares are set, and only in this step. That limits accidental
+        # exposure, it does not stop hostile code in this job. The lint requires exact pins for every
+        # package these notebooks install. That reduces the dependency risk but does not remove it:
+        # dependencies of dependencies are not pinned.
         env:
           ANTHROPIC_API_KEY: ${{ contains(matrix.item.keys, 'ANTHROPIC_API_KEY') && secrets.ANTHROPIC_API_KEY || '' }}
           OPENAI_API_KEY: ${{ contains(matrix.item.keys, 'OPENAI_API_KEY') && secrets.OPENAI_API_KEY || '' }}
@@ -69,7 +161,7 @@ jobs:
         run: python .docs/scripts/run_notebook.py "$NOTEBOOK" --out "run/$ARTIFACT"
 
       - name: Upload result
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: result-${{ matrix.item.artifact }}
           path: run/${{ matrix.item.artifact }}/result.json
