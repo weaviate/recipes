@@ -21,7 +21,7 @@ colab = false
 [[recipe]]
 notebook = "weaviate-features/filter-strategies/filter-strategies.ipynb"
 title = "Compare filter strategies: ACORN and PathSeer"
-description = "Compare the sweeping, ACORN and PathSeer filter strategies on filtered vector search, measure recall and latency, and tune the flat-search cutoff."
+description = "Pick the filter strategy that fits your filters in Weaviate: measure recall and latency of sweeping, ACORN and PathSeer, and tune the flat-search cutoff."
 docs = "page"
 section = "weaviate"
 slug = "filter-strategies"
@@ -67,7 +67,7 @@ slug = "rag-with-citations-claude"
 group = "rag"
 tags = ["RAG", "Anthropic", "Citations"]
 verify = "manual"
-keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WCD_API_KEY", "WCD_URL"]
+keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
 
 # --- Docs pages: Agents ---
 
@@ -104,7 +104,7 @@ colab = false
 [[recipe]]
 notebook = "weaviate-features/add-named-vector/add-named-vector.ipynb"
 title = "Swap an embedding model with named vectors"
-description = "Add a named vector for a new embedding model to a live collection, backfill it without downtime, compare both models on recall and switch queries over."
+description = "Try a new embedding model on a live Weaviate collection: add a named vector, backfill it without downtime, compare the models on recall and switch queries over."
 docs = "page"
 section = "weaviate"
 slug = "swap-embedding-model-named-vectors"

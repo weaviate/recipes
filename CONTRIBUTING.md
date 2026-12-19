@@ -23,7 +23,7 @@ Before you start: the tooling needs Python 3.11 or later, Node.js 22 and `make`.
    `make lint-changed` compares with `origin/main`. Set `BASE` to compare with another branch, for example `make lint-changed BASE=upstream/main`.
 
    `make preview` writes every docs page to `.docs/.preview/` and compiles it with the same MDX toolchain as the docs. A notebook needs a `docs = "page"` entry in the index before it can be previewed.
-5. Open the PR. CI validates the index, lints the notebooks you changed or whose index entry you changed (every docs page when you change the lint, the converter or `recipes_index.py`), renders every docs page, compiles it, and runs your notebook if it has `verify = "ci"`. The rendered pages are attached to the run as the `recipe-pages` artifact.
+5. Open the PR. CI validates the index, lints the notebooks you changed or whose index entry you changed (every docs page when you change the lint, the converter or `recipes_index.py`), renders every docs page, compiles it, and runs your notebook if it has `verify = "ci"` and no `keys`. The rendered pages are attached to the run as the `recipe-pages` artifact.
 
 After the merge, a workflow opens or updates one pull request in `weaviate/docs` on the branch `recipes-sync`. A docs maintainer merges it by hand.
 
@@ -38,13 +38,13 @@ After the merge, a workflow opens or updates one pull request in `weaviate/docs`
 Every `docs = "page"` recipe has these parts, in this order. The template shows each one. The lint checks the parts marked (CI) for docs pages only. Other notebooks are not held to them.
 
 1. **Title.** The first cell starts with one H1, and it is the only H1 in the notebook. It equals the `title` in the index entry. Write a verb-first outcome that names the feature people search for, in 45 characters or fewer, for example "Control access with RBAC roles and users". A Colab badge above it is allowed. (CI: the H1 and its match with the index. Over 45 characters is a warning)
-2. **Intro.** Directly under the H1, with no heading: 2 to 4 sentences. The first sentence says what the feature does and the problem it solves, and makes sense on its own. Then say what you build and when to use the feature over the alternative. Link the concept page on first mention.
+2. **Intro.** Directly under the H1, with no heading: 2 to 4 sentences. The first sentence names the feature and Weaviate, says what the feature does and the problem it solves, and makes sense on its own. Then say what you build and when to use the feature over the alternative. Link the concept page on first mention.
 3. **Docs link.** Under the intro, in the first cell, this line on its own, with the page URL from the index entry (`https://docs.weaviate.io/<section>/recipes/<slug>`). It points GitHub and Colab readers at the docs page. The converter drops it from the page. (CI)
 
    ```markdown
    Read this recipe in the [Weaviate docs](https://docs.weaviate.io/weaviate/recipes/rbac).
    ```
-4. **`## Prerequisites`.** A list where each bullet is a bold lead and then a sentence, for example `- **Docker with Docker Compose.** The compose file next to this notebook starts Weaviate 1.41.3.` Keep this order: the Weaviate version and how it runs (Docker, Weaviate Cloud or Embedded), Python and the client version, the API keys and what the calls cost, where it runs (a local machine, Colab or both), and the run time when you measured it. A notebook that installs `weaviate-client` 4.25.0 or later needs Python 3.11 or later. Write "or later" for every version, as in "Weaviate 1.36 or later". Setup commands such as `docker compose up` or a model pull go under `Set up`. (CI: the heading)
+4. **`## Prerequisites`.** A list where each bullet is a bold lead and then a sentence, for example `- **Weaviate 1.36 or later**, running in Docker with Docker Compose. The compose file next to this notebook starts Weaviate 1.41.3.` Keep this order: the Weaviate version and how it runs (Docker, Weaviate Cloud or Embedded), Python and the client version, the API keys and what the calls cost, where it runs (a local machine, Colab or both), and the run time when you measured it. A notebook that installs `weaviate-client` 4.25.0 or later needs Python 3.11 or later. Write "or later" for every version, as in "Weaviate 1.36 or later". Setup commands such as `docker compose up` or a model pull go under `Set up`. (CI: the heading)
 5. **`## Set up`.** Install, then connect: the connect cell belongs here. A recipe that must connect later says why in one sentence. (CI: the heading)
 6. **`## Prepare the data`**, when the recipe has a data step. Say what the dataset is, its size and why it fits.
 7. **Task sections.** 2 to 6 H2s that start with a verb and are not numbered: "Create the collection", not "1. Create the collection" or "Step 1: Create the collection". Use H3s under them where it helps, and never skip a level. (CI: no numbered H2 and no skipped level)
@@ -72,8 +72,8 @@ Write the H2s exactly as above, in sentence case: `Set up`, not `Setup`. (CI: `P
 
 ## Code
 
-- Use the standard connection cell from the template: local Docker or Weaviate Cloud, chosen by environment variables.
-- A docs recipe reads its Weaviate Cloud URL and key from `WEAVIATE_URL` and `WEAVIATE_API_KEY`.
+- Start from the template's connection cell, which connects to local Docker or Weaviate Cloud, chosen by environment variables. A recipe may use Embedded Weaviate instead.
+- A new docs recipe reads its Weaviate Cloud URL and key from `WEAVIATE_URL` and `WEAVIATE_API_KEY`.
 - A `ci` recipe's connection cell prints the line from the template, whatever it connects to. CI reads the Weaviate version for the "tested with" banner from it, and the run fails without it. (CI)
 
   ```python
@@ -96,7 +96,7 @@ A `ci` recipe reads its keys under these names. CI sets no other names, such as 
 
 Giving a recipe only the keys its entry lists limits accidental exposure. It does not isolate the keys from hostile code: any code in that CI job can read every key the job receives, so review a keyed recipe as code that runs with the keys.
 
-A `ci` recipe with `keys` pins every package it installs to one exact version, for example `%pip install -q "weaviate-client==4.18.3" openai==1.99.0`, and installs only from the default index (PyPI). A range, a bare name, a URL or a `-r` file is a lint error for it, because CI hands it API keys. So are `--index-url`, `--extra-index-url`, `-i`, `--find-links` or `-f`, conda or mamba installs, and installs through `subprocess` or `os.system`. Exact pins reduce the dependency risk, they do not remove it: dependencies of dependencies are not pinned. (CI)
+A `ci` recipe with `keys` pins every package it installs to one exact version, for example `%pip install -q "weaviate-client==4.18.3" openai==1.99.0`, and installs only from the default index (PyPI). A range, a bare name, a URL or a `-r` file is a lint error for it, because CI hands it API keys. So are `--index-url`, `--extra-index-url`, `-i`, `--find-links`, `-f` or `--trusted-host`, conda or mamba installs, and installs through `subprocess` or `os.system`. Exact pins reduce the dependency risk, but they do not remove it: dependencies of dependencies are not pinned. (CI)
 
 To run in CI, a recipe must also stay inside this budget. (CI)
 
@@ -116,7 +116,7 @@ The index lists only the recipes the docs use. A notebook without an entry is no
 | `notebook` | always | Normalized path from the repo root, without `./` or `..` |
 | `title` | always | Verb-first outcome that names the feature, 45 characters or fewer. For pages it equals the notebook's H1 |
 | `docs` | always | `page` or `link-ready` |
-| `description` | pages | One sentence of 140 to 160 characters, outcome first, that names the feature |
+| `description` | pages | 140 to 160 characters, outcome first, that names the feature |
 | `section` | pages | `weaviate` or `query-agent` |
 | `slug` | pages | The page URL: lowercase letters, digits, `_` and `-`, starting with a letter or digit. Not `index`. Unique per section. Keep it stable |
 | `group` | pages | `search`, `rag`, `agents`, `ingest`, `operate` or `evaluate` |
@@ -139,7 +139,7 @@ To put a recipe in the docs, add an entry with `docs = "page"` and the page fiel
 - Never edit generated Markdown. If a notebook renders badly, fix the notebook or the converter in `.docs/scripts/`.
 - Docs pages use the docs style: sentence-case headings, short paragraphs, bold key terms and links on first mention.
 - `$` in markdown cells is shown as a literal dollar sign. LaTeX math is not rendered, so write formulas as text or as an image.
-- The docs page adds the title, the Colab and GitHub buttons, the "tested with" banner and the date of the notebook's last commit. Do not add a Colab badge for the docs. The converter removes the badge, the first H1 and the "Read this recipe in the Weaviate docs" line.
+- The docs page adds the title, the Colab and GitHub buttons, the "tested with" banner and the date of the notebook's last commit. The converter removes the Colab badge, the first H1 and the "Read this recipe in the Weaviate docs" line.
 
 ## Review
 

@@ -131,15 +131,32 @@ def test_a_failure_prints_no_key(failing_main, fake_keys, capsys):
     assert "weaviate.cloud" not in err
 
 
+def test_redact_matches_the_host_in_any_case(monkeypatch):
+    for name in run_notebook.KEY_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("WEAVIATE_URL", "https://ABC123.c0.Europe-West3.gcp.weaviate.cloud")
+    text = "url https://ABC123.c0.Europe-West3.gcp.weaviate.cloud, host abc123.c0.europe-west3.gcp.weaviate.cloud"
+    assert run_notebook.redact(text) == "url ***, host ***"
+
+
 def test_redaction_comes_before_the_cut(failing_main, fake_keys, capsys):
     key = fake_keys["OPENAI_API_KEY"]
-    # The key starts 10 characters before the cut, so cutting first would print its first 10 characters.
+    # The key ends 10 characters after the cut, so cutting first would print its last 10 characters.
     cut = run_notebook.MAX_ERROR_CHARS
-    message = "x" * (cut - 10) + key + " end"
+    message = key + "x" * (cut - 10)
     assert failing_main(message) == 1
     err = capsys.readouterr().err
-    assert key[:10] not in err
-    assert "x" * (cut - 10) + "***" in err
+    assert key[-10:] not in err
+    assert "***" + "x" * (cut - 10) in err
+
+
+def test_a_failure_keeps_the_end_of_the_message(failing_main, capsys):
+    message = "start of the log\n" + "x" * (2 * run_notebook.MAX_ERROR_CHARS) + "\nValueError: the real error"
+    assert failing_main(message) == 1
+    err = capsys.readouterr().err
+    assert err.rstrip().endswith("ValueError: the real error")
+    assert "start of the log" not in err
+    assert ": ..." in err
 
 
 def test_the_passed_line_is_redacted(run_main, monkeypatch, capsys):

@@ -38,14 +38,24 @@ MAX_ERROR_CHARS = 2000
 
 
 def redact(text: str) -> str:
-    """Replace each non-empty key value in the environment, and the host of WEAVIATE_URL, with ***."""
+    """Replace each non-empty key value in the environment, and the host of WEAVIATE_URL, with ***.
+
+    The host is matched in any letter case, because hostnames are case-insensitive.
+    """
     values = {os.environ.get(name, "") for name in KEY_VARS}
     url = os.environ.get("WEAVIATE_URL", "")
-    if url:
-        values.add(urlsplit(url if "://" in url else f"https://{url}").hostname or "")
-    for value in sorted(values - {""}, key=len, reverse=True):  # longest first, so a URL goes before its host
-        text = text.replace(value, "***")
+    host = (urlsplit(url if "://" in url else f"https://{url}").hostname or "") if url else ""
+    for value in sorted((values | {host}) - {""}, key=len, reverse=True):  # longest first, so a URL goes before its host
+        if value == host:
+            text = re.sub(re.escape(value), "***", text, flags=re.IGNORECASE)
+        else:
+            text = text.replace(value, "***")
     return text
+
+
+def tail(text: str, limit: int = MAX_ERROR_CHARS) -> str:
+    """The last `limit` characters of text. Papermill puts the exception at the end of its message."""
+    return text if len(text) <= limit else "..." + text[-limit:]
 
 
 def weaviate_version(executed: Path) -> str | None:
@@ -94,7 +104,7 @@ def main() -> int:
             )
         except Exception as exc:
             # Redact before cutting, so a cut never leaves part of a key.
-            print(f"FAILED {notebook}: {type(exc).__name__}: {redact(str(exc))[:MAX_ERROR_CHARS]}", file=sys.stderr)
+            print(f"FAILED {notebook}: {type(exc).__name__}: {tail(redact(str(exc)))}", file=sys.stderr)
             return 1
         weaviate = weaviate_version(executed)
 

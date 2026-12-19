@@ -12,14 +12,15 @@ Checks:
   pin      docs = "page" notebooks: `pip install weaviate-client` without a version bound (warning).
            verify = "ci" notebooks with `keys`: every package of every `%pip` or `!pip install` line
            (pip3.12, `python3.12 -m pip`, `{sys.executable} -m pip`, a path to pip, `uv pip install`,
-           `uv add`, options before `install`, lines of a %%bash or %%sh cell) not pinned with `==`
+           `uv add`, options before `install`, `x = !pip install`, lines of a %%bash, %%sh or
+           %%shell cell) not pinned with `==`
            to one version, and any `-r`, `-c` or `-e` source, is an error. So are another index
-           (`-i`, `--index-url`, `--extra-index-url`, `-f`, `--find-links`, PIP_INDEX_URL and the
-           like), conda or mamba installs, a `pip install` inside another shell command, and a
+           (`-i`, `--index-url`, `--extra-index-url`, `-f`, `--find-links`, `--trusted-host`,
+           PIP_INDEX_URL and the like), conda or mamba installs, a `pip install` inside another shell command, and a
            subprocess, os.system, pip.main or get_ipython() call whose own arguments name pip,
            conda, mamba or uv. That call check cannot see aliases or commands built elsewhere.
            These recipes receive API keys in CI. This replaces the warning for them. Exact pins
-           reduce the dependency risk, they do not remove it: dependencies of dependencies are not pinned.
+           reduce the dependency risk, but they do not remove it: dependencies of dependencies are not pinned.
 
 Shape checks, docs = "page" notebooks only (the skeleton in CONTRIBUTING.md, "Shape of a docs recipe"):
   title      the first cell starts with one H1 equal to the index title, and it is the only H1. Error.
@@ -32,7 +33,8 @@ Shape checks, docs = "page" notebooks only (the skeleton in CONTRIBUTING.md, "Sh
   next-steps at least 3 different docs pages linked under Next steps: https://docs.weaviate.io/<path>,
              compared without query, fragment or trailing slash. Inline, HTML and reference links count. Error.
   output     a rendered output block over 40 lines. The blocks are the converter's (output_blocks):
-             a cell's consecutive stdout chunks are one block, stderr is not shown. Error.
+             a cell's consecutive stdout chunks are one block, stderr is not shown, and each text,
+             error or Markdown result is its own block. Images are not counted. Error.
   index      the index title over 45 characters or a description outside 140 to 160. Warning.
   style      emoji in a markdown cell, or a byline under the H1. Warning.
 
@@ -119,12 +121,14 @@ OPTS_BEFORE = r"(?:\s+-\S+(?:\s+(?!install\b|add\b)[^-\s]\S*)?)*"
 PIP_CMD = (r"(?:sudo\s+)?(?:[A-Za-z_]\w*=\S*\s+)*"  # sudo and VAR=value prefixes
            r"(?:(?:[\"']?\{sys\.executable\}[\"']?|(?:\S*/)?python(?:\d+(?:\.\d+)?)?)\s+-m\s+|(?:\S*/)?uv\s+(?=pip\b))?"
            r"(?:(?:\S*/)?pip(?:\d+(?:\.\d+)?)?(?P<pre>{OPTS})\s+install\b|(?:\S*/)?uv(?P<pre_uv>{OPTS})\s+add\b)".replace("{OPTS}", OPTS_BEFORE))
-# A `%pip` or `!` install line. In a %%bash or %%sh cell, every line is a shell line.
-PIP_LINE_RE = re.compile(r"^\s*[%!]\s*" + PIP_CMD + r"(?P<args>.*)$")
+# A `%pip` or `!` line, also when its output is assigned: `x = !pip install y`.
+MAGIC_START = r"^\s*(?:[A-Za-z_][\w.]*\s*=\s*)?[%!]"
+# A `%pip` or `!` install line. In a %%bash, %%sh or %%shell (Colab) cell, every line is a shell line.
+PIP_LINE_RE = re.compile(MAGIC_START + r"\s*" + PIP_CMD + r"(?P<args>.*)$")
 SHELL_PIP_LINE_RE = re.compile(r"^\s*" + PIP_CMD + r"(?P<args>.*)$")
-SHELL_CELL_RE = re.compile(r"^\s*%%(?:bash|sh|script\s+(?:ba)?sh)\b")
+SHELL_CELL_RE = re.compile(r"^\s*%%(?:bash|shell|sh|script\s+(?:ba)?sh)\b")
 # A conda or mamba install, which the exact-pin rule does not accept.
-CONDA_LINE_RE = re.compile(r"^\s*(?:[%!]\s*)?(?:sudo\s+)?(?:\S*/)?(?:conda|mamba|micromamba)\s+(?:-\S+\s+)*install\b")
+CONDA_LINE_RE = re.compile(r"^\s*(?:(?:[A-Za-z_][\w.]*\s*=\s*)?[%!]\s*)?(?:sudo\s+)?(?:\S*/)?(?:conda|mamba|micromamba)\s+(?:-\S+\s+)*install\b")
 # `pip install` anywhere in a shell line, for installs the line patterns above do not parse
 # (`!echo $(pip install x)`, `!cd d && pip install x`).
 ANY_PIP_INSTALL_RE = re.compile(r"\b(?:pip\d*(?:\.\d+)?|uv)" + OPTS_BEFORE + r"\s+(?:install|add)\b")
@@ -139,14 +143,16 @@ INDEX_ENV_RE = re.compile(r"\b(?:PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINK
                           r"|UV_INDEX|UV_DEFAULT_INDEX|UV_FIND_LINKS)\b")
 EXACT_PIN_RE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==(?P<version>[A-Za-z0-9.+!_-]+)$")
 # pip and uv options that take packages from somewhere other than the default index.
-PIP_INDEX_OPTIONS = {"-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--index", "--default-index"}
+PIP_INDEX_OPTIONS = {"-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--index", "--default-index",
+                     "--trusted-host"}
 # pip options followed by a value that is not a package.
 PIP_VALUE_OPTIONS = {"-t", "--target", "--prefix", "--root", "--upgrade-strategy", "--platform", "--python-version",
-                     "--implementation", "--abi", "--only-binary", "--no-binary", "--progress-bar", "--src"}
+                     "--implementation", "--abi", "--only-binary", "--no-binary", "--progress-bar", "--src",
+                     "--timeout", "--retries", "--cache-dir", "--log", "--config-settings", "-C", "--proxy", "--cert"}
 # pip options whose value is a requirement source the lint cannot check.
 PIP_SOURCE_OPTIONS = {"-r", "--requirement", "-c", "--constraint", "-e", "--editable"}
 # The same options in their one-letter form, for clusters such as `-qUi URL`.
-SHORT_INDEX, SHORT_SOURCE, SHORT_VALUE = "if", "rce", "t"
+SHORT_INDEX, SHORT_SOURCE, SHORT_VALUE = "if", "rce", "tC"
 DEFAULT_INDEX_MSG = "packages must come from the default index (PyPI)"
 
 # --- Shape of a docs page ---
@@ -333,7 +339,7 @@ def install_problems(src: str) -> list[tuple[str, str]]:
     shell_cell = bool(lines) and SHELL_CELL_RE.match(lines[0])
     line_re = SHELL_PIP_LINE_RE if shell_cell else PIP_LINE_RE
     for line in lines[1:] if shell_cell else lines:
-        if not (shell_cell or re.match(r"^\s*[%!]", line)) or line.lstrip().startswith("#"):
+        if not (shell_cell or re.match(MAGIC_START, line)) or line.lstrip().startswith("#"):
             continue
         if CONDA_LINE_RE.match(line):
             problems.append(("other", f"`{line.strip()}` installs with conda or mamba. Use `%pip install` with exact pins"))
@@ -520,7 +526,7 @@ def title_case_words(text: str) -> list[str]:
 def output_line_counts(cell: dict) -> list[tuple[str, int]]:
     """(kind, lines) for each text block the converter renders from a code cell's outputs."""
     return [(b.kind, len(output_lines(b.text))) for b in output_blocks(cell.get("outputs", []))
-            if b.kind in ("stdout", "error", "text result")]
+            if b.kind in ("stdout", "error", "text result", "markdown")]
 
 
 def shape(cells: list, entry: dict) -> list[Finding]:

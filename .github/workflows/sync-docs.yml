@@ -25,6 +25,8 @@
 #            App token and opens or updates the PR. It runs no script from this repository or from
 #            the artifact, so code on main never runs next to the App private key.
 # A manual run from a branch other than main does nothing.
+# Runs share the concurrency group `recipes-sync`: a run that starts while another runs (for example
+# a push during the Monday run, whose notebooks can take 45 minutes) waits until that run ends.
 
 name: Sync recipes to docs
 
@@ -47,6 +49,13 @@ on:
 
 permissions:
   contents: read
+
+# One group for the whole run, so runs go one at a time and in order, and a running sync is never
+# cancelled. GitHub keeps at most one pending run per group: a newer pending run replaces an older
+# one, so the newest commit is the one that syncs next.
+concurrency:
+  group: recipes-sync
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -104,10 +113,6 @@ jobs:
       && github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || needs.plan.result == 'success')
     runs-on: ubuntu-latest
-    # The same group as publish, so one run renders and publishes before the next one does.
-    concurrency:
-      group: recipes-sync
-      cancel-in-progress: false
     outputs:
       source-sha: ${{ steps.source.outputs.sha }}
     steps:
@@ -210,7 +215,8 @@ jobs:
             sync/sync.patch
             sync/pr-body.md
           if-no-files-found: error
-          retention-days: 1
+          # Long enough for an approval on the docs-sync environment to come a day or two later.
+          retention-days: 3
 
   # Holds the App secrets. Runs no code from this repository or from the artifact: the patch and the
   # PR body are data, read by `git apply` and create-pull-request.
@@ -221,9 +227,6 @@ jobs:
       && github.repository == 'weaviate/recipes' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: docs-sync
-    concurrency:
-      group: recipes-sync
-      cancel-in-progress: false
     steps:
       # weaviate/docs is public, so the checkout needs no token.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -239,10 +242,15 @@ jobs:
           path: sync
 
       # Fails if weaviate/docs changed one of these paths since the render job checked it out.
+      # --include keeps the patch to the paths the sync owns. Hunks for other paths are skipped.
       - name: Apply the docs patch
         run: |
           if [ -s sync/sync.patch ]; then
-            git -C docs apply "$GITHUB_WORKSPACE/sync/sync.patch"
+            git -C docs apply \
+              --include='docs/weaviate/recipes/*' --include='docs/query-agent/recipes/*' \
+              --include='static/img/recipes/*' --include=src/data/recipes.json \
+              --include=netlify.toml \
+              "$GITHUB_WORKSPACE/sync/sync.patch"
           else
             echo "No docs changes."
           fi

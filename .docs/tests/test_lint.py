@@ -362,6 +362,9 @@ def test_long_outputs(repo):
     assert out_errors([output("x\n" * 41, "stderr")]) == []
     result = {"output_type": "execute_result", "execution_count": 1, "metadata": {}, "data": {"text/plain": "y\n" * 50}}
     assert out_errors([result]) == [(8, "text result output is 50 lines, keep it to 40 or fewer")]
+    # display(Markdown(...)) renders as one more box on the page.
+    markdown = {"output_type": "display_data", "metadata": {}, "data": {"text/markdown": "| a |\n" * 41, "text/plain": "<Markdown>"}}
+    assert out_errors([markdown]) == [(8, "markdown output is 41 lines, keep it to 40 or fewer")]
     # Carriage-return progress updates render as one line.
     assert out_errors([output("".join(f"\r{i}%" for i in range(100)) + "\n")]) == []
 
@@ -600,6 +603,9 @@ KEYED = {"keys": ["OPENAI_API_KEY"]}
     "!uv add openai",
     "%%bash\necho start\npip install openai",
     "%%sh\npip3 -q install openai",
+    "%%shell\npip install openai",
+    "out = !pip install openai",
+    "out = %pip install openai",
 ])
 def test_every_pip_form_needs_exact_pins(repo, src):
     fs = pin_errors(repo, src, **KEYED)
@@ -618,6 +624,8 @@ def test_every_pip_form_needs_exact_pins(repo, src):
     ("!pip install --find-links=./wheels a==1", "--find-links=./wheels"),
     ("!pip --index-url https://example.com/simple install a==1", "--index-url"),
     ("!uv add --index https://example.com/simple a==1", "--index"),
+    ("!pip install --trusted-host evil.example a==1", "--trusted-host"),
+    ("!pip install --trusted-host=evil.example a==1", "--trusted-host=evil.example"),
     ("%env PIP_INDEX_URL=https://example.com/simple", "PIP_INDEX_URL"),
     ("!PIP_EXTRA_INDEX_URL=https://example.com/simple pip install a==1", "PIP_EXTRA_INDEX_URL"),
     ("import os\nos.environ['UV_INDEX_URL'] = 'https://example.com/simple'", "UV_INDEX_URL"),
@@ -633,6 +641,8 @@ def test_keyed_ci_recipes_install_from_the_default_index(repo, src, option):
     ("!conda install -y numpy", "installs with conda or mamba"),
     ("!mamba install numpy", "installs with conda or mamba"),
     ("%%bash\nconda install numpy", "installs with conda or mamba"),
+    ("%%shell\nconda install numpy", "installs with conda or mamba"),
+    ("out = !conda install -y numpy", "installs with conda or mamba"),
     ("!echo $(pip install openai==1.99.0)", "a form the lint cannot check"),
     ("!cd sub && pip install openai==1.99.0", "a form the lint cannot check"),
     ("import subprocess\nsubprocess.run(['pip', 'install', 'openai==1.99.0'])", "`subprocess.run(` runs an installer"),
@@ -644,6 +654,17 @@ def test_keyed_ci_recipes_install_from_the_default_index(repo, src, option):
 def test_installs_the_lint_cannot_check_are_errors(repo, src, needle):
     fs = pin_errors(repo, src, **KEYED)
     assert len(fs) == 1 and needle in fs[0].message and fs[0].level == "error"
+
+
+@pytest.mark.parametrize("option", [
+    "--timeout", "--retries", "--cache-dir", "--log", "--config-settings", "-C", "--proxy", "--cert",
+])
+def test_option_values_are_not_read_as_packages(repo, option):
+    value = "k=v" if option in ("--config-settings", "-C") else "60"
+    for src in (f"!pip install {option} {value} openai==1.99.0", f"!pip install {option}={value} openai==1.99.0"):
+        assert pin_errors(repo, src, **KEYED) == [], src
+    fs = pin_errors(repo, f"!pip install {option} {value} openai", **KEYED)
+    assert [f.message.split("`")[1] for f in fs] == ["openai"]
 
 
 def test_the_call_check_misses_aliases(repo):
