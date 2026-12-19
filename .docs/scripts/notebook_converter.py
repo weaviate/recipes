@@ -173,6 +173,80 @@ def css_to_jsx(css: str) -> str:
     return "{{" + ", ".join(items) + "}}"
 
 
+# --- Outputs (shared with the lint, so it counts what the page shows) -------
+
+
+@dataclass
+class OutputBlock:
+    """One block a code cell's outputs render to.
+
+    kind is "stdout", "error" or "text result" (text is the output text), "markdown" (text is
+    the markdown) or "image" (text is the raw image data, mime its type).
+    """
+
+    kind: str
+    text: str
+    mime: str = ""
+
+
+def output_blocks(outputs: list) -> list[OutputBlock]:
+    """The blocks a code cell's outputs render to, in order.
+
+    Consecutive stdout chunks are one block, also across stderr, which is not rendered. Any other
+    output ends the block. Widgets render nothing. A rich output renders one form: an image, else
+    markdown, else plain text.
+    """
+    blocks: list[OutputBlock] = []
+    stream_buf: list[str] = []
+
+    def flush_stream() -> None:
+        if stream_buf:
+            blocks.append(OutputBlock("stdout", "".join(stream_buf)))
+            stream_buf.clear()
+
+    for o in outputs:
+        otype = o.get("output_type")
+        if otype == "stream":
+            if o.get("name") == "stdout":
+                stream_buf.append(joined(o.get("text", "")))
+            continue
+        flush_stream()
+        if otype == "error":
+            # Show "name: value", or whichever part is set. An error with neither (a stale IDE
+            # kernel error) renders nothing.
+            ename, evalue = o.get("ename") or "", o.get("evalue") or ""
+            text = f"{ename}: {evalue}" if ename and evalue else ename or evalue
+            if text:
+                blocks.append(OutputBlock("error", text))
+            continue
+        data = o.get("data", {})
+        if "application/vnd.jupyter.widget-view+json" in data:
+            continue
+        image_mime = next((m for m in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml") if m in data), None)
+        if image_mime:
+            blocks.append(OutputBlock("image", joined(data[image_mime]), image_mime))
+        elif "text/markdown" in data:
+            blocks.append(OutputBlock("markdown", joined(data["text/markdown"])))
+        elif "text/plain" in data:
+            blocks.append(OutputBlock("text result", joined(data["text/plain"])))
+    flush_stream()
+    return blocks
+
+
+def output_lines(text: str) -> list[str]:
+    """The lines an output text renders to, before the cut at MAX_OUTPUT_LINES. [] when it renders nothing.
+
+    ANSI codes are removed and a carriage-return progress line keeps only its final state.
+    """
+    text = ANSI_RE.sub("", text).replace("\r\n", "\n")
+    text = "\n".join(line.rsplit("\r", 1)[-1] for line in text.split("\n"))
+    return text.rstrip().split("\n") if text.strip() else []
+
+
+def joined(value) -> str:
+    return "".join(value) if isinstance(value, list) else value
+
+
 class Renderer:
     def __init__(self, entry: dict, root: Path, source_sha: str):
         self.entry = entry
@@ -409,10 +483,7 @@ class Renderer:
     # --- code cells and outputs ---
 
     def render_output_text(self, text: str) -> str:
-        text = ANSI_RE.sub("", text).replace("\r\n", "\n")
-        # Keep only the final state of carriage-return progress lines.
-        text = "\n".join(line.rsplit("\r", 1)[-1] for line in text.split("\n"))
-        lines = text.rstrip().split("\n")
+        lines = output_lines(text)
         if len(lines) > MAX_OUTPUT_LINES:
             more = len(lines) - MAX_OUTPUT_LINES
             lines = lines[:MAX_OUTPUT_LINES] + [f"... ({more} more lines)"]
@@ -423,50 +494,14 @@ class Renderer:
 
     def render_outputs(self, outputs: list) -> list[str]:
         blocks: list[str] = []
-        stream_buf: list[str] = []
-
-        def flush_stream() -> None:
-            if stream_buf:
-                block = self.render_output_text("".join(stream_buf))
-                if block:
-                    blocks.append(block)
-                stream_buf.clear()
-
-        for o in outputs:
-            otype = o.get("output_type")
-            if otype == "stream":
-                if o.get("name") == "stdout":
-                    t = o.get("text", "")
-                    stream_buf.append("".join(t) if isinstance(t, list) else t)
-                continue
-            flush_stream()
-            if otype == "error":
-                # Show "name: value", or whichever part is set. An error with neither (a stale IDE
-                # kernel error) renders nothing.
-                ename, evalue = o.get("ename") or "", o.get("evalue") or ""
-                text = f"{ename}: {evalue}" if ename and evalue else ename or evalue
-                if text:
-                    blocks.append(self.render_output_text(text))
-                continue
-            data = o.get("data", {})
-            if "application/vnd.jupyter.widget-view+json" in data:
-                continue
-            image_mime = next((m for m in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml") if m in data), None)
-            if image_mime:
-                raw = data[image_mime]
-                raw = "".join(raw) if isinstance(raw, list) else raw
-                payload = raw.encode("utf-8") if image_mime == "image/svg+xml" else base64.b64decode(raw)
-                src = self._store_output_image(payload, IMAGE_EXT[image_mime])
-                blocks.append(f"![Output image]({src})")
-            elif "text/markdown" in data:
-                t = data["text/markdown"]
-                blocks.append(self.render_markdown_cell("".join(t) if isinstance(t, list) else t, {}))
-            elif "text/plain" in data:
-                t = data["text/plain"]
-                block = self.render_output_text("".join(t) if isinstance(t, list) else t)
-                if block:
-                    blocks.append(block)
-        flush_stream()
+        for b in output_blocks(outputs):
+            if b.kind == "image":
+                payload = b.text.encode("utf-8") if b.mime == "image/svg+xml" else base64.b64decode(b.text)
+                blocks.append(f"![Output image]({self._store_output_image(payload, IMAGE_EXT[b.mime])})")
+            elif b.kind == "markdown":
+                blocks.append(self.render_markdown_cell(b.text, {}))
+            else:
+                blocks.append(self.render_output_text(b.text))
         return [b for b in blocks if b]
 
     # --- document ---
@@ -475,10 +510,14 @@ class Renderer:
         blocks: list[str] = []
         # The title H1 is removed only from the markdown before the first code cell.
         h1_done = False
+        first_md = True
         for cell in nb.get("cells", []):
             ctype = cell.get("cell_type")
             src = ri.cell_source(cell)
             if ctype == "markdown":
+                if first_md:
+                    # The lint looks for the docs link in the first cell only, so only it is removed.
+                    src, first_md = remove_docs_link(src), False
                 if not h1_done:
                     src, h1_done = remove_first_h1(src)
                 md = self.render_markdown_cell(src, cell.get("attachments", {}))
@@ -544,6 +583,21 @@ def remove_first_h1(source: str) -> tuple[str, bool]:
             del lines[i]
             return "\n".join(lines), True
     return source, False
+
+
+def remove_docs_link(source: str) -> str:
+    """Drop the "Read this recipe in the Weaviate docs" line: on the page it would link to itself."""
+    lines = source.split("\n")
+    out: list[str] = []
+    skip_blank = False
+    for line, fenced in zip(lines, fenced_lines(lines)[0]):
+        if not fenced and ri.DOCS_LINK_RE.match(line):
+            skip_blank = True  # and the blank line after it, so no double gap is left
+            continue
+        if not (skip_blank and not line.strip()):
+            out.append(line)
+        skip_blank = False
+    return "\n".join(out)
 
 
 def convert_notebook(entry: dict, root: Path = ri.REPO_ROOT, source_sha: str | None = None) -> ConvertedPage:

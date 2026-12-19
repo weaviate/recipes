@@ -1,5 +1,8 @@
 import json
+import os
+import subprocess
 import tomllib
+from datetime import datetime, timezone
 
 import pytest
 from conftest import git, md, page_entry, write_nb
@@ -36,6 +39,11 @@ def sha_of(repo, notebook="feat/one.ipynb"):
     return git(repo, "log", "-1", "--format=%H", "--", notebook)
 
 
+def updated_of(repo, notebook="feat/one.ipynb"):
+    ts = int(git(repo, "log", "-1", "--format=%ct", "--", notebook))
+    return datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
+
+
 @pytest.fixture
 def docs(tmp_path):
     d = tmp_path / "docs"
@@ -53,7 +61,7 @@ def test_fresh_sync_writes_page_images_catalogue(git_repo, docs):
         "group": "search", "tags": ["Search"], "verify": "ci", "notebook": "feat/one.ipynb", "colab": True,
         "github_url": f"{GITHUB}/{sha}/feat/one.ipynb",
         "colab_url": f"https://colab.research.google.com/github/weaviate/recipes/blob/{sha}/feat/one.ipynb",
-        "source_sha": sha, "tested": None,
+        "source_sha": sha, "updated": updated_of(git_repo), "tested": None,
     }]
     assert not (docs / "netlify.toml").exists()
 
@@ -187,3 +195,19 @@ def test_invalid_index_is_refused(git_repo, docs):
     with pytest.raises(SyncError, match="index.toml is invalid"):
         sync(docs, index(page_entry(slug="../escape")), {}, git_repo)
     assert files(docs) == {}
+
+
+def test_updated_is_the_utc_date_of_the_notebook_commit(git_repo, docs):
+    # Late on 16 December in New York is 17 December in UTC.
+    write_nb(git_repo / "feat/one.ipynb", [md("# One recipe, edited\n")])
+    env = {**os.environ, "GIT_COMMITTER_DATE": "2026-12-16T23:30:00-05:00", "GIT_AUTHOR_DATE": "2026-01-01T00:00:00+00:00"}
+    subprocess.run(["git", "-C", str(git_repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "commit", "-q", "-am", "edit one"], check=True, env=env)
+    # A later commit that does not touch the notebook does not move its date.
+    write_nb(git_repo / "feat/two.ipynb", [md("# Two recipe, edited again\n")])
+    git(git_repo, "commit", "-q", "-am", "edit two")
+    sync(docs, index(page_entry()), {}, git_repo)
+    entry = read_json(docs, "recipes.json")[0]
+    assert entry["updated"] == "2026-12-17"
+    assert list(entry)[-3:] == ["source_sha", "updated", "tested"]
+    assert "last_update" not in (docs / PAGE).read_text()

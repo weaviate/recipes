@@ -254,3 +254,38 @@ def test_markdown_compiles_with_mdx(repo, tmp_path, case):
         assert "Write `<!-- x -->` for a comment." in page.mdx
     if case == "comment-around-a-fence":
         assert "```python\nx = {'a': 1}\n```" in page.mdx
+
+
+def test_no_last_update_front_matter(git_repo):
+    # The docs site ignores it. The date lives in recipes.json.
+    assert "last_update" not in convert_notebook(page_entry(), git_repo).mdx
+
+
+def test_docs_link_line_is_dropped(repo):
+    line = "Read this recipe in the [Weaviate docs](https://docs.weaviate.io/weaviate/recipes/case)."
+    page = render(repo, [md(f"# Case\n\nIntro text.\n\n{line}\n\n## Prerequisites\n\nMore."),
+                         md(f"```text\n{line}\n```")])
+    assert "Intro text.\n\n## Prerequisites" in page.mdx
+    # A line inside a code fence is code, so it stays.
+    assert f"```text\n{line}\n```" in page.mdx
+    assert page.mdx.count("Read this recipe") == 1
+
+
+def test_docs_link_line_is_dropped_from_the_first_markdown_cell_only(repo):
+    line = "Read this recipe in the [Weaviate docs](https://docs.weaviate.io/weaviate/recipes/other)."
+    page = render(repo, [md(f"# Case\n\n{line}"), md(f"See the other recipe.\n\n{line}")])
+    assert page.mdx.count("Read this recipe") == 1
+    assert "See the other recipe.\n\nRead this recipe in the [Weaviate docs]" in page.mdx
+
+
+def test_stdout_is_one_block_across_stderr(repo):
+    def out(name, text):
+        return {"output_type": "stream", "name": name, "text": text}
+
+    shown = {"output_type": "display_data", "metadata": {}, "data": {"text/plain": "shown"}}
+    page = render(repo, [md("# Case"), code("run()", [out("stdout", "a\n"), out("stderr", "warn\n"), out("stdout", "b\n"),
+                                                     shown, out("stdout", "c\n")])])
+    assert '```text title="Output"\na\nb\n```' in page.mdx
+    assert "warn" not in page.mdx
+    # Any other output ends the block.
+    assert '```text title="Output"\nshown\n```\n\n```text title="Output"\nc\n```' in page.mdx
