@@ -381,6 +381,17 @@ def test_docs_link_line(repo):
     assert errors(shape(repo, with_cell(0, md(first.replace(DOCS_LINE, ""))) + [md(DOCS_LINE)]), "docs-link")
 
 
+def test_docs_link_line_must_be_visible(repo):
+    first = skeleton()[0]["source"]
+    hidden = {
+        "fence": first.replace(DOCS_LINE, f"```\n{DOCS_LINE}\n```"),
+        "comment": first.replace(DOCS_LINE, f"<!--\n{DOCS_LINE}\n-->"),
+    }
+    for name, source in hidden.items():
+        assert errors(shape(repo, with_cell(0, md(source))), "docs-link"), name
+    assert errors(shape(repo, skeleton()), "docs-link") == []
+
+
 def test_index_title_and_description_lengths_warn(repo):
     entry = shape_entry(description="D" * 139)
     entry["title"] = "T" * 46
@@ -474,6 +485,15 @@ def test_next_steps_counts_pages_not_urls(repo):
     cells = with_cell(11, md(refs))
     cells[7] = md("Print the result.\n\n[3]: https://docs.weaviate.io/weaviate/recipes/rbac")
     assert errors(shape(repo, cells), "next-steps") == []
+
+
+def test_next_steps_skips_unused_reference_definitions(repo):
+    unused = ("## Next steps\n\nRead more.\n\n[a]: https://docs.weaviate.io/weaviate/manage-collections\n"
+              "[b]: https://docs.weaviate.io/weaviate/concepts\n[c]: https://docs.weaviate.io/weaviate/recipes/rbac")
+    fs = errors(shape(repo, with_cell(11, md(unused))), "next-steps")
+    assert [f.message for f in fs] == ['"Next steps" links to 0 different pages on https://docs.weaviate.io/, it needs at least 3']
+    used = unused.replace("Read more.", "- [How-to][a]\n- [Concept][b]\n- [Recipe][c]")
+    assert errors(shape(repo, with_cell(11, md(used))), "next-steps") == []
 
 
 def test_required_h2s_match_on_plain_text(repo):

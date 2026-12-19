@@ -102,6 +102,13 @@ def test_redact_finds_the_host_of_a_url_without_a_scheme(monkeypatch):
     assert run_notebook.redact("host abc123.c0.europe-west3.gcp.weaviate.cloud") == "host ***"
 
 
+def test_redact_survives_a_malformed_weaviate_url(monkeypatch):
+    for name in run_notebook.KEY_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("WEAVIATE_URL", "https://[invalid-host")
+    assert run_notebook.redact("url https://[invalid-host failed") == "url *** failed"
+
+
 @pytest.fixture
 def failing_main(tmp_path, monkeypatch):
     """Runs main() with papermill faked to raise an error whose message is `message`."""

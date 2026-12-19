@@ -562,7 +562,8 @@ def shape(cells: list, entry: dict) -> list[Finding]:
 
     # The docs link in the first cell.
     want = ri.page_url(entry) if entry.get("section") and entry.get("slug") else None
-    links = [m.group("url") for line in (first or "").split("\n") if (m := ri.DOCS_LINK_RE.match(line))]
+    links = [m.group("url") for kind, line, _, _ in cell_lines(first or "")
+             if kind == "text" and (m := ri.DOCS_LINK_RE.match(line))]  # not in a fence or comment
     if not links:
         err("docs-link", f"the first cell needs the line `Read this recipe in the [Weaviate docs]({want}).` under the intro", 0)
     elif want and links[0] != want:
@@ -624,7 +625,6 @@ def shape(cells: list, entry: dict) -> list[Finding]:
         defs = {m.group("label").lower(): m.group("url") for _, kind, line, _, _ in markdown_lines(cells)
                 if kind == "text" and (m := REF_DEF_RE.match(line))}
         urls = [a or b for line in section for a, b in INLINE_URL_RE.findall(line)]
-        urls += [m.group("url") for line in section if (m := REF_DEF_RE.match(line))]
         urls += [defs.get((m.group("label") or m.group("text")).lower(), "") for line in section for m in REF_USE_RE.finditer(line)]
         pages = {p for u in urls if (p := docs_page(u))}
         if len(pages) < MIN_NEXT_STEPS:

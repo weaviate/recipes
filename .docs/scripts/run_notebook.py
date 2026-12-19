@@ -44,7 +44,10 @@ def redact(text: str) -> str:
     """
     values = {os.environ.get(name, "") for name in KEY_VARS}
     url = os.environ.get("WEAVIATE_URL", "")
-    host = (urlsplit(url if "://" in url else f"https://{url}").hostname or "") if url else ""
+    try:
+        host = (urlsplit(url if "://" in url else f"https://{url}").hostname or "") if url else ""
+    except ValueError:  # a malformed URL, such as an unclosed IPv6 bracket
+        host = ""
     for value in sorted((values | {host}) - {""}, key=len, reverse=True):  # longest first, so a URL goes before its host
         if value == host:
             text = re.sub(re.escape(value), "***", text, flags=re.IGNORECASE)
