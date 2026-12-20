@@ -1,14 +1,17 @@
-"""Plan which notebooks CI executes, and how. Prints a JSON list for a GitHub Actions matrix.
+"""Plan which notebooks CI executes, and how. Prints {"plain": [...], "keyed": [...]}, two JSON
+lists for GitHub Actions matrices.
 
 Usage:
-  python .docs/scripts/ci_plan.py --changed-from REF   # verify = "ci" notebooks affected since REF
-  python .docs/scripts/ci_plan.py --all-pages          # every verify = "ci" notebook
+  python .docs/scripts/ci_plan.py --changed-from REF   # pull requests: verify = "ci" notebooks affected since REF
+  python .docs/scripts/ci_plan.py --all-pages          # main: every verify = "ci" notebook
 
-  --skip-keyed  drop items that need secrets (non-empty `keys`), for fork PRs where GitHub
-                withholds them. Prints one line per skipped notebook to stderr.
+"plain" holds the items with no `keys`, "keyed" the items that need API keys. run-notebooks.yml runs
+the keyed ones in a separate job that takes its keys from the `docs-sync` environment.
+--changed-from is the pull request mode: pull requests never get keys, so "keyed" is always empty
+and each keyed notebook it leaves out prints one line to stderr.
 
---changed-from selects a notebook when the strict lint would lint it (its .ipynb changed, or its
-index entry is new or changed `docs` or `verify`), when any field of its index entry changed, when
+--changed-from selects a notebook when its .ipynb changed or its index entry is new or changed a
+field the lint reads (affected_notebooks), when any field of its index entry changed, when
 a file under its folder or its compose file changed, or when a file every run uses changed
 (SHARED_INPUTS: the runner, its requirements and the workflow).
 
@@ -78,34 +81,38 @@ def plan(entries: list[dict], root: Path) -> list[dict]:
     ]
 
 
-def skip_keyed(items: list[dict]) -> tuple[list[dict], list[str]]:
-    """Drop items that need secrets (fork PRs get none). Returns the rest and one notice per skip."""
+def split(items: list[dict]) -> dict[str, list[dict]]:
+    """The items without keys ("plain") and the items that need API keys ("keyed")."""
+    return {"plain": [i for i in items if not i["keys"]], "keyed": [i for i in items if i["keys"]]}
+
+
+def pull_request_plan(items: list[dict]) -> tuple[dict[str, list[dict]], list[str]]:
+    """A pull request runs no keyed item. Returns the plan and one notice per skipped item."""
+    parts = split(items)
     notices = [
-        f"Skipped {item['notebook']}: it needs {', '.join(item['keys'])}, "
-        "which GitHub does not pass to pull requests from forks."
-        for item in items if item["keys"]
+        f"Skipped {item['notebook']}: it needs {', '.join(item['keys'])}. Pull requests get no API keys, "
+        "so recipes with keys run only on main, every week and on manual runs. Run it locally before you merge."
+        for item in parts["keyed"]
     ]
-    return [item for item in items if not item["keys"]], notices
+    return {"plain": parts["plain"], "keyed": []}, notices
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--changed-from", metavar="REF")
-    group.add_argument("--all-pages", action="store_true")
-    parser.add_argument("--skip-keyed", action="store_true", help="drop items that need secrets")
+    group.add_argument("--changed-from", metavar="REF", help="pull request mode: never plans keyed items")
+    group.add_argument("--all-pages", action="store_true", help="main: plans every ci item, keyed ones apart")
     args = parser.parse_args()
 
     root = ri.REPO_ROOT
     selected = [e for e in ri.page_entries(ri.load_index()) if e["verify"] == "ci"]
     if args.changed_from:
-        selected = changed_ci_entries(selected, args.changed_from, root)
-    items = plan(selected, root)
-    if args.skip_keyed:
-        items, notices = skip_keyed(items)
+        result, notices = pull_request_plan(plan(changed_ci_entries(selected, args.changed_from, root), root))
         for line in notices:
             print(line, file=sys.stderr)
-    print(json.dumps(items))
+    else:
+        result = split(plan(selected, root))
+    print(json.dumps(result))
     return 0
 
 

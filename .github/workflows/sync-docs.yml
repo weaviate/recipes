@@ -3,15 +3,30 @@
 # Every Monday (or on a manual run) it first runs every verify = "ci" page. Passing runs stamp the
 # "tested with" banner (Weaviate version, client version, date), and failed runs turn the workflow red.
 #
-# Secrets:
+# All secrets are in the `docs-sync` environment (deployment branches: one Branch rule, `main`),
+# none are repository secrets:
 #   ANTHROPIC_API_KEY, OPENAI_API_KEY, COHERE_API_KEY, JINAAI_API_KEY  provider keys for generative calls
 #   WEAVIATE_URL, WEAVIATE_API_KEY                                    Weaviate Cloud, for Weaviate Embeddings
-# A notebook only receives the keys its index.toml entry lists in `keys`.
-#
-# Secrets of the `docs-sync` environment (deployment branch: main only), not repository secrets:
 #   RECIPES_SYNC_APP_ID, RECIPES_SYNC_PRIVATE_KEY  GitHub App installed on weaviate/docs with
 #                                                  contents: write and pull-requests: write
+# One environment holds both sets, so two rules keep them apart:
+#   - `run` passes the six keys by name, never `secrets: inherit`. The called workflow receives only
+#     those, so the notebooks never get the App secrets.
+#   - Only `publish` references the App secrets, and it runs no code from this repository.
+# The keys reach only the run-keyed job of run-notebooks.yml, on the Monday run and on manual runs
+# from main. Code on main runs with them, so who can merge to main matters (.docs/README.md, "CI keys").
+#
+# Jobs:
+#   plan     lists the ci pages to run (not on push).
+#   run      runs them through run-notebooks.yml.
+#   render   no environment, no secrets. Checks out recipes and docs, runs sync_docs.py, writes the
+#            PR body and uploads the docs changes as a patch (artifact docs-sync-patch).
+#   publish  environment docs-sync. Checks out docs, applies the patch with `git apply`, creates the
+#            App token and opens or updates the PR. It runs no script from this repository or from
+#            the artifact, so code on main never runs next to the App private key.
 # A manual run from a branch other than main does nothing.
+# Runs share the concurrency group `recipes-sync`: a run that starts while another runs (for example
+# a push during the Monday run, whose notebooks can take 45 minutes) waits until that run ends.
 
 name: Sync recipes to docs
 
@@ -35,6 +50,13 @@ on:
 permissions:
   contents: read
 
+# One group for the whole run, so runs go one at a time and in order, and a running sync is never
+# cancelled. GitHub keeps at most one pending run per group: a newer pending run replaces an older
+# one, so the newest commit is the one that syncs next.
+concurrency:
+  group: recipes-sync
+  cancel-in-progress: false
+
 defaults:
   run:
     shell: bash
@@ -47,43 +69,55 @@ jobs:
       && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      plan: ${{ steps.plan.outputs.plan }}
+      plain: ${{ steps.plan.outputs.plain }}
+      keyed: ${{ steps.plan.outputs.keyed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - id: plan
         run: |
           plan=$(python .docs/scripts/ci_plan.py --all-pages)
           echo "plan: $plan"
-          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+          plain=$(jq -c '.plain' <<< "$plan")
+          keyed=$(jq -c '.keyed' <<< "$plan")
+          echo "plain=$plain" >> "$GITHUB_OUTPUT"
+          echo "keyed=$keyed" >> "$GITHUB_OUTPUT"
 
+  # Both jobs upload result-<artifact>, which the render job downloads below.
   run:
     needs: plan
-    if: needs.plan.outputs.plan != '[]'
+    if: needs.plan.outputs.plain != '[]' || needs.plan.outputs.keyed != '[]'
     uses: ./.github/workflows/run-notebooks.yml
     with:
-      plan: ${{ needs.plan.outputs.plan }}
-    secrets: inherit
+      plan: ${{ needs.plan.outputs.plain }}
+      keyed-plan: ${{ needs.plan.outputs.keyed }}
+    # The six keys by name, so the App secrets of the same environment are never passed.
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+      JINAAI_API_KEY: ${{ secrets.JINAAI_API_KEY }}
+      WEAVIATE_URL: ${{ secrets.WEAVIATE_URL }}
+      WEAVIATE_API_KEY: ${{ secrets.WEAVIATE_API_KEY }}
 
-  sync:
+  # No environment and no secrets: this job runs sync_docs.py from main.
+  render:
     needs: [plan, run]
-    # On push, plan and run are skipped. Otherwise sync after run, even when notebooks failed.
+    # On push, plan and run are skipped. Otherwise render after run, even when notebooks failed.
     if: >-
       !cancelled() && github.repository == 'weaviate/recipes'
       && github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || needs.plan.result == 'success')
     runs-on: ubuntu-latest
-    environment: docs-sync
-    concurrency:
-      group: recipes-sync
-      cancel-in-progress: false
+    outputs:
+      source-sha: ${{ steps.source.outputs.sha }}
     steps:
       # The current tip of main, so a slow run never replaces a newer sync with older pages.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           path: recipes
@@ -96,6 +130,7 @@ jobs:
         run: |
           sha=$(git -C recipes rev-parse HEAD)
           echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           if [ "$sha" = "$GITHUB_SHA" ]; then
             echo "tested=true" >> "$GITHUB_OUTPUT"
           else
@@ -103,20 +138,20 @@ jobs:
           fi
 
       # weaviate/docs is public, so the checkout needs no token.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: weaviate/docs
           path: docs
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
       # Only passing notebooks upload a result. The others keep their previous banner.
       - name: Download tested-with results
         if: steps.source.outputs.tested == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: result-*
           path: results
@@ -144,6 +179,7 @@ jobs:
 
       - name: Write PR body
         run: |
+          mkdir -p sync
           {
             echo "Generated by the recipes sync from weaviate/recipes@$SOURCE_SHA."
             echo "Do not edit these files here: edit the notebooks in weaviate/recipes."
@@ -157,10 +193,70 @@ jobs:
             echo '```'
             git -C docs status --short
             echo '```'
-          } > pr-body.md
+          } > sync/pr-body.md
+
+      # Staging first puts new files, deletions and binary images in one patch. The paths are the
+      # add-paths of the publish job. No change gives an empty patch.
+      - name: Make the docs patch
+        run: |
+          git -C docs add -A
+          git -C docs diff --cached --binary --no-renames -- \
+            docs/weaviate/recipes docs/query-agent/recipes static/img/recipes \
+            src/data/recipes.json netlify.toml > sync/sync.patch
+          git -C docs diff --cached --stat -- \
+            docs/weaviate/recipes docs/query-agent/recipes static/img/recipes \
+            src/data/recipes.json netlify.toml
+
+      - name: Upload the docs patch
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: docs-sync-patch
+          path: |
+            sync/sync.patch
+            sync/pr-body.md
+          if-no-files-found: error
+          # Long enough for an approval on the docs-sync environment to come a day or two later.
+          retention-days: 3
+
+  # Holds the App secrets. Runs no code from this repository or from the artifact: the patch and the
+  # PR body are data, read by `git apply` and create-pull-request.
+  publish:
+    needs: render
+    if: >-
+      !cancelled() && needs.render.result == 'success'
+      && github.repository == 'weaviate/recipes' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: docs-sync
+    steps:
+      # weaviate/docs is public, so the checkout needs no token.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: weaviate/docs
+          path: docs
+          persist-credentials: false
+
+      - name: Download the docs patch
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: docs-sync-patch
+          path: sync
+
+      # Fails if weaviate/docs changed one of these paths since the render job checked it out.
+      # --include keeps the patch to the paths the sync owns. Hunks for other paths are skipped.
+      - name: Apply the docs patch
+        run: |
+          if [ -s sync/sync.patch ]; then
+            git -C docs apply \
+              --include='docs/weaviate/recipes/*' --include='docs/query-agent/recipes/*' \
+              --include='static/img/recipes/*' --include=src/data/recipes.json \
+              --include=netlify.toml \
+              "$GITHUB_WORKSPACE/sync/sync.patch"
+          else
+            echo "No docs changes."
+          fi
 
       # Created here so the write token does not exist while the steps above run.
-      - uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+      - uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
         id: app-token
         with:
           app-id: ${{ secrets.RECIPES_SYNC_APP_ID }}
@@ -171,14 +267,14 @@ jobs:
           permission-pull-requests: write
 
       - name: Open or update the sync PR
-        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7.0.11
         with:
           token: ${{ steps.app-token.outputs.token }}
           path: docs
           branch: recipes-sync
           title: "Sync recipes from weaviate/recipes"
-          body-path: pr-body.md
-          commit-message: "Sync recipes from weaviate/recipes@${{ env.SOURCE_SHA }}"
+          body-path: sync/pr-body.md
+          commit-message: "Sync recipes from weaviate/recipes@${{ needs.render.outputs.source-sha }}"
           add-paths: |
             docs/weaviate/recipes
             docs/query-agent/recipes

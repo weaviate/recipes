@@ -71,8 +71,9 @@ def sync(docs: Path, index: dict, tested: dict, root: Path = ri.REPO_ROOT) -> in
         raise SyncError("index.toml is invalid (run validate_index.py):\n  " + "\n  ".join(errors))
     check_tested(tested)
     pages = sorted(ri.page_entries(index), key=lambda e: (e["section"], e["slug"]))
-    shas = {e["notebook"]: ri.notebook_sha(e["notebook"], root) for e in pages}
-    converted = [convert_notebook(e, root, shas[e["notebook"]]) for e in pages]
+    # One commit per notebook pins its links and dates its catalogue entry.
+    commits = {e["notebook"]: ri.notebook_commit(e["notebook"], root) for e in pages}
+    converted = [convert_notebook(e, root, commits[e["notebook"]][0]) for e in pages]
 
     # Check everything before deleting anything.
     redirected = existing_redirects(docs / NETLIFY_TOML)
@@ -87,7 +88,7 @@ def sync(docs: Path, index: dict, tested: dict, root: Path = ri.REPO_ROOT) -> in
         raise SyncError("hand-written files sit where generated pages go. Remove or move them:\n  "
                         + "\n  ".join(hand_written))
 
-    live = {f"/{e['section']}/recipes/{e['slug']}": e["notebook"] for e in pages}
+    live = {ri.page_route(e): e["notebook"] for e in pages}
     removed = {p: m for f, m in generated.items() if (p := f"/{f.parent.parent.name}/recipes/{f.stem}") not in live}
 
     for f in generated:
@@ -105,13 +106,14 @@ def sync(docs: Path, index: dict, tested: dict, root: Path = ri.REPO_ROOT) -> in
     old = {f"{r['section']}/{r['slug']}": r for r in load_json(docs / RECIPES_JSON)}
     catalogue = []
     for e in pages:
-        key, sha = f"{e['section']}/{e['slug']}", shas[e["notebook"]]
+        key, (sha, updated) = f"{e['section']}/{e['slug']}", commits[e["notebook"]]
         prev = old.get(key, {})
         catalogue.append({
             **{k: e[k] for k in CATALOGUE_FIELDS},
             "github_url": github_url(e["notebook"], sha),
             "colab_url": colab_url(e["notebook"], sha),
             "source_sha": sha,
+            "updated": updated,
             "tested": tested.get(key, prev.get("tested") if prev.get("source_sha") == sha else None),
         })
     write_json(docs / RECIPES_JSON, catalogue)
