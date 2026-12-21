@@ -5,7 +5,14 @@ services:
   weaviate:
     image: cr.weaviate.io/semitechnologies/weaviate:1.41.3
     command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
-    ports: ["8080:8080", "50051:50051"]
+    # Anonymous access is on, so publish the ports on this machine only.
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:50051:50051"]
+    # Ready only after both model containers answer, so `docker compose up --wait` waits for them too.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/v1/.well-known/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
     environment:
       AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
       PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
