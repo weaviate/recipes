@@ -10,6 +10,7 @@ This repository covers end-to-end examples of the various features and integrati
 | [Integrations](./integrations)| Notebooks showing you how to use Weaviate plus another technology |
 | [Weaviate Features](./weaviate-features) | Notebooks covering vector, hybrid and generative search, reranking, multi-tenancy, and more |
 | [Query Agent](./query-agent) | Notebooks showing you how to build with Weaviate's Query Agent |
+| [Use Cases](./use-cases) | End-to-end applications built on Weaviate, measured on real data, such as [ecommerce search](./use-cases/ecommerce-search) |
 
 
 ## Integrations 🌐

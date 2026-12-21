@@ -55,6 +55,21 @@ tags = ["Weaviate Embeddings", "Weaviate Cloud", "Hybrid search"]
 verify = "manual"
 keys = ["OPENAI_API_KEY", "WEAVIATE_API_KEY", "WEAVIATE_URL"]
 
+[[recipe]]
+notebook = "use-cases/ecommerce-search/ecommerce-search.ipynb"
+title = "Build hybrid product search for ecommerce"
+description = "Build ecommerce product search in Weaviate with hybrid search, filters, brand facets and a reranker, and measure nDCG@10 on Amazon's ESCI shopping queries."
+docs = "page"
+section = "weaviate"
+slug = "ecommerce-search"
+group = "search"
+tags = ["Hybrid search", "Reranking", "Ecommerce", "Use case"]
+# manual: its compose file pulls about 12 GB of model images (the reranker image alone is 10 GB), and no CI run has checked that the runner fits it.
+verify = "manual"
+keys = []
+# colab = false: it needs the Docker Compose stack in its folder (Weaviate and the two model containers).
+colab = false
+
 # --- Docs pages: RAG and generative ---
 
 [[recipe]]

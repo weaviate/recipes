@@ -1,0 +1,31 @@
+# Weaviate with a local embedding model and a local reranker, both on the CPU.
+# text2vec-transformers runs sentence-transformers/multi-qa-MiniLM-L6-cos-v1.
+# reranker-transformers runs cross-encoder/ms-marco-MiniLM-L-6-v2.
+services:
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:1.41.3
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    ports: ["8080:8080", "50051:50051"]
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      CLUSTER_HOSTNAME: "node1"
+      ENABLE_MODULES: "text2vec-transformers,reranker-transformers"
+      TRANSFORMERS_INFERENCE_API: "http://text2vec-transformers:8080"
+      RERANKER_INFERENCE_API: "http://reranker-transformers:8080"
+    volumes:
+      - weaviate-data:/var/lib/weaviate
+    depends_on:
+      - text2vec-transformers
+      - reranker-transformers
+  text2vec-transformers:
+    image: cr.weaviate.io/semitechnologies/transformers-inference:sentence-transformers-multi-qa-MiniLM-L6-cos-v1
+    environment:
+      ENABLE_CUDA: "0"
+  reranker-transformers:
+    image: cr.weaviate.io/semitechnologies/reranker-transformers:cross-encoder-ms-marco-MiniLM-L-6-v2
+    environment:
+      ENABLE_CUDA: "0"
+
+volumes:
+  weaviate-data:
