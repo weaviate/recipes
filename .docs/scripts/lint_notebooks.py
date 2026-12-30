@@ -69,6 +69,14 @@ BANNED = (
     ("v3 schema API", re.compile(r"\bclient\.schema\.(create_class|create|get|delete_class|delete_all)\(")),
     ("v3 batch API", re.compile(r"\bclient\.batch\.(configure|add_data_object)\(")),
     ("retired model", re.compile(r"gpt-3\.5|text-davinci|text-curie|text-babbage|text-ada-001|claude-2|claude-instant|claude-3-|command-nightly|command-light")),
+    # OpenAI and Anthropic models retired by December 2026. Bedrock and Vertex keep their own
+    # schedule, so "anthropic.claude-..." and "claude-...@date" don't match.
+    ("retired model", re.compile(
+        r"(?<![\w.-])(?:gpt-4(?:-turbo|-0125-preview|-1106-preview|-0613)?|gpt-4\.1-nano|gpt-5(?:-mini|-nano|-pro)?"
+        r"|claude-(?:opus|sonnet)-4-(?:0|20250514)|claude-opus-4-1(?:-20250805)?|claude-sonnet-4-5(?:-20250929)?)(?:-20\d\d-\d\d-\d\d)?(?![\w.@-])"
+    )),
+    # Quoted only: a bare o1 or o3 can be a variable.
+    ("retired model", re.compile(r"(?<=[\"'/:])(?:o1|o1-pro|o3|o3-mini|o3-pro|o4-mini)(?:-20\d\d-\d\d-\d\d)?(?=[\"'])")),
 )
 
 SECRETS = (
