@@ -76,7 +76,7 @@ BANNED = (
         r"|claude-(?:opus|sonnet)-4-(?:0|20250514)|claude-opus-4-1(?:-20250805)?|claude-sonnet-4-5(?:-20250929)?)(?:-20\d\d-\d\d-\d\d)?(?![\w.@-])"
     )),
     # Quoted only: a bare o1 or o3 can be a variable.
-    ("retired model", re.compile(r"(?<=[\"'/])(?:o1|o1-pro|o3|o3-mini|o3-pro|o4-mini)(?:-20\d\d-\d\d-\d\d)?(?=[\"'])")),
+    ("retired model", re.compile(r"(?<=[\"'/:])(?:o1|o1-pro|o3|o3-mini|o3-pro|o4-mini)(?:-20\d\d-\d\d-\d\d)?(?=[\"'])")),
 )
 
 SECRETS = (
