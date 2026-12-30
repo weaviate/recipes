@@ -24,7 +24,15 @@ def test_every_claude_3_model_is_retired(repo):
     entry = page_entry(notebook="feat/lint.ipynb", verify="manual")
     for model in ("claude-3-haiku-20240307", "claude-3-5-sonnet-latest", "claude-3-7-sonnet-20250219"):
         assert levels(findings(repo, [code(f"m = '{model}'")], entry), "banned") == ["error"], model
-    assert levels(findings(repo, [code("m = 'claude-sonnet-4-5'")], entry), "banned") == []
+
+
+def test_models_retired_in_2026(repo):
+    entry = page_entry(notebook="feat/lint.ipynb", verify="manual")
+    for model in ("gpt-4", "gpt-4-turbo-2024-04-09", "gpt-4.1-nano", "openai/gpt-5-mini", "gpt-5-2025-08-07", "o1", "o3-mini", "claude-sonnet-4-5", "claude-opus-4-1-20250805"):
+        assert levels(findings(repo, [code(f"m = '{model}'")], entry), "banned") == ["error"], model
+    for ok in ("gpt-4o", "gpt-4.1", "gpt-5.1", "gpt-6-luna", "claude-haiku-4-5", "claude-sonnet-5-6", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4-5@20250929"):
+        assert levels(findings(repo, [code(f"m = '{ok}'")], entry), "banned") == [], ok
+    assert levels(findings(repo, [code("o1 = o3 = 1")], entry), "banned") == []
 
 
 def test_commented_code_is_not_banned(repo):
